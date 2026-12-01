@@ -30,7 +30,7 @@ main = r'''
 import SwiftUI
 import Observation
 
-/// Stub with only what AppearancePane binds. The preview reads `iconStyle` once per glyph per render, so reads count renders.
+/// Stub with only what AppearancePane binds. The preview reads `iconStyle` once per glyph (3 glyphs) per render.
 @Observable @MainActor final class Store {
     var animateIcon = false
     var iconOnlyWhenBusy = false
@@ -42,6 +42,8 @@ import Observation
         set { withMutation(keyPath: \.iconStyle) { _iconStyle = newValue } }
     }
 }
+
+if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { print("reduce-motion"); exit(0) } // the preview never animates then
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
@@ -60,7 +62,7 @@ MainActor.assumeIsolated {
         store.animateIcon = true // flipping it on at runtime must start the animation
         try? await Task.sleep(for: .seconds(0.5))
         let on = await renders(during: 3)
-        print("off=\(off) on=\(on)")
+        print("off=\((off + 2) / 3) on=\(on / 3)") // renders, not reads; any read while static rounds up to a render
         exit(0)
     }
     app.run()
@@ -75,8 +77,10 @@ with tempfile.TemporaryDirectory() as tmp:
     build = subprocess.run(['swiftc', '-O', '-o', 'harness', *files], cwd=tmp, capture_output=True, text=True)
     assert build.returncode == 0, build.stderr
     out = subprocess.run(['./harness'], cwd=tmp, check=True, capture_output=True, text=True, timeout=60).stdout
+    if 'reduce-motion' in out:
+        raise SystemExit('SKIP appearance preview: Reduce Motion is on, so the preview never animates on this Mac')
     off, on = map(int, re.search(r'off=(\d+) on=(\d+)', out).groups())
 
 assert off == 0, f'static preview re-rendered {off} times in 3 s with Animate icon off'
-assert on > 30, f'preview rendered only {on} times in 3 s with Animate icon on; animation stopped'
+assert on > 10, f'preview rendered only {on} times in 3 s with Animate icon on; animation stopped'
 print(f'PASS appearance preview: 0 renders while static, {on} in 3 s while animating')
