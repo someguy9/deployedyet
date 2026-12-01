@@ -15,6 +15,10 @@ When a change alters what the app shows or how it works, update the site in the 
 
 Match the app's real strings, sizes in points and order. When you can't tell if the site needs a change, check: does the mock or copy still describe the app as it now is?
 
+## Proving UI changes
+
+No screen access in this session? Render the real view in-process and count re-renders: [docs/native-proof.md](docs/native-proof.md). Run the `app/Tests/*.py` checks before a PR.
+
 ## Releasing
 
 1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `app/Project.swift`. Sparkle compares `CFBundleVersion`, so it must go up every release.

@@ -649,8 +649,10 @@ private struct AppearancePane: View {
         Form {
             Section {
                 // Drawn by the same Glyph code as the menu bar, so this is exactly what you'll see up there.
-                TimelineView(.periodic(from: .now, by: 0.12)) { context in
-                    let frame = store.animateIcon && !reduceMotion ? Int(context.date.timeIntervalSinceReferenceDate / 0.12) : 0
+                // Paused unless it can actually move: a static preview shouldn't re-render the pane 8 times a second.
+                let animating = store.animateIcon && !reduceMotion
+                TimelineView(.animation(minimumInterval: 0.12, paused: !animating)) { context in
+                    let frame = animating ? Int(context.date.timeIntervalSinceReferenceDate / 0.12) : 0
                     HStack(spacing: 0) {
                         preview(.building, "Building", frame: frame)
                         preview(.ready, store.iconColor == .automatic ? "Just landed" : "Live", frame: frame)
