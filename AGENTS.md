@@ -25,6 +25,6 @@ No screen access in this session? Render the real view in-process and count re-r
 2. Commit to `main` and push.
 3. Run `app/release.sh`. It builds, signs, notarizes and staples the DMG and writes the appcast.
 4. Publish with the `gh release create` command the script prints, using written notes (`--notes-file`) with a full commit SHA for `--target`.
-5. Add the release to `site/src/lib/releases-snapshot.json`, commit, push, and deploy the site: `bun run --cwd site deploy`. The deploy also refreshes the version shown on the homepage.
+5. Add the release to `site/src/lib/releases-snapshot.json`, commit, push, and deploy the site: `bun run --cwd site deploy`. The deploy also refreshes the version shown on the homepage. If the Wrangler login can see several Cloudflare accounts, the deploy stops and asks which one. Set `CLOUDFLARE_ACCOUNT_ID` to the account that owns the `deployedyet.com` zone (`cf zones list` shows it).
 
 Don't commit or push unless asked.
