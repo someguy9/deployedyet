@@ -2,9 +2,9 @@
 """Host the real "Notify me when" section and capture it as PNGs for each notification permission state.
 
 Writes light and dark captures for denied, not determined and authorized at the Settings detail width, and checks
-that the warning rows actually appear. Needs a logged-in macOS session (it opens a window for a moment).
+that the denied and not-determined captures differ from the authorized one (look at the PNGs to judge layout). Needs a logged-in macOS session (it opens a window for a moment).
 Stubbed Store and injected permission, never real user defaults or the real notification center.
-Output: /private/tmp/deployedyet-cycle9-proof/ (or the folder given as the first argument).
+Output: /private/tmp/deployedyet-notify-proof/ (or the folder given as the first argument).
 """
 from pathlib import Path
 import subprocess
@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[2] / 'app/Sources'
-out = Path(sys.argv[1] if len(sys.argv) > 1 else '/private/tmp/deployedyet-cycle9-proof')
+out = Path(sys.argv[1] if len(sys.argv) > 1 else '/private/tmp/deployedyet-notify-proof')
 
 def block(path, start):
     """The declaration starting at `start`, through its matching closing brace."""

@@ -640,7 +640,9 @@ private struct NotifySection: View {
     @State private var status: UNAuthorizationStatus?
     /// ponytail: a parameter only so app/Tests can show each state; the app always asks macOS.
     var readStatus: @MainActor () async -> UNAuthorizationStatus = {
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        // Allowed but with alerts switched off shows nothing either, so warn the same way.
+        return settings.authorizationStatus == .authorized && settings.alertSetting == .disabled ? .denied : settings.authorizationStatus
     }
 
     var body: some View {
@@ -684,7 +686,8 @@ private struct NotifySection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await refresh() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard !(note.object is NSPanel) else { return } // the menu opening isn't a reason to ask again
             Task { await refresh() }
         }
     }
