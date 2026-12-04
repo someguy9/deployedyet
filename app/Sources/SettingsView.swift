@@ -1,5 +1,6 @@
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 private enum Pane: Hashable {
     case account(UUID), add, general, appearance
@@ -572,13 +573,7 @@ private struct GeneralPane: View {
                 }
             }
 
-            Section("Notify me when") {
-                Toggle("A deploy fails", isOn: $store.notifyFailed)
-                Toggle("Production is live", isOn: $store.notifyReady)
-                Text("Click the bell on a building deploy to hear about that one no matter what.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            NotifySection()
 
             Section("Privacy") {
                 AnalyticsPreferences()
@@ -636,6 +631,76 @@ private struct GeneralPane: View {
         panel.message = "Pick the folder your git repos live in, like ~/Code."
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
         return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+}
+
+/// The notification toggles, plus a warning when macOS won't show any: otherwise they look on while nothing arrives.
+private struct NotifySection: View {
+    @Environment(Store.self) private var store
+    @State private var status: UNAuthorizationStatus?
+    /// ponytail: a parameter only so app/Tests can show each state; the app always asks macOS.
+    var readStatus: @MainActor () async -> UNAuthorizationStatus = {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        // Allowed but with alerts switched off shows nothing either, so warn the same way.
+        return settings.authorizationStatus == .authorized && settings.alertSetting == .disabled ? .denied : settings.authorizationStatus
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        Section("Notify me when") {
+            switch status {
+            case .denied:
+                HStack {
+                    Label {
+                        Text("Notifications are off for Deployed Yet? in System Settings.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.caption)
+                    .accessibilityElement(children: .combine)
+                    Spacer()
+                    Button("Open Notification Settings…", action: openNotificationSettings)
+                }
+            case .notDetermined:
+                HStack {
+                    Text("Notifications aren’t allowed yet.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Allow Notifications…") {
+                        Task {
+                            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                            await refresh()
+                        }
+                    }
+                }
+            default:
+                EmptyView()
+            }
+            Toggle("A deploy fails", isOn: $store.notifyFailed)
+            Toggle("Production is live", isOn: $store.notifyReady)
+            Text("Click the bell on a building deploy to hear about that one no matter what.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .task { await refresh() }
+        // Coming back from System Settings activates the app and makes this window key again.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard !(note.object is NSPanel) else { return } // the menu opening isn't a reason to ask again
+            Task { await refresh() }
+        }
+    }
+
+    private func refresh() async {
+        status = await readStatus()
+    }
+
+    /// A System Settings URL, not a web page, so it skips openAndClose's https-only guard on purpose.
+    private func openNotificationSettings() {
+        let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        if let id = Bundle.main.bundleIdentifier, let url = URL(string: "\(pane)?id=\(id)"), NSWorkspace.shared.open(url) { return }
+        NSWorkspace.shared.open(URL(string: pane)!)
     }
 }
 

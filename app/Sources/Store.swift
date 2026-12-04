@@ -130,7 +130,10 @@ final class Store {
             lastSuccessfulChecks = (cache.successfulChecks ?? [:]).filter { id, _ in accounts.contains { $0.id == id } }
         }
         let center = UNUserNotificationCenter.current()
+        notificationDelegate.acknowledge = { [weak self] in self?.acknowledgeFailure(projectID: $0, deployID: $1) }
         center.delegate = notificationDelegate
+        center.setNotificationCategories(DeployNotification.categories)
+        // The answer is ignored here; Settings → General reads the status and says when notifications are off.
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
         Task { [weak self] in
             while !Task.isCancelled {
@@ -196,6 +199,15 @@ final class Store {
         guard deploy.state == .failed, let key = acknowledgement(for: deploy) else { return }
         if acknowledgedFailures.contains(key) { acknowledgedFailures.remove(key) }
         else { acknowledgedFailures.insert(key) }
+        updateWobble()
+    }
+
+    /// A notification's Acknowledge button. Never un-acknowledges, unlike the menu's toggle, and does nothing
+    /// for a deploy that's gone or no longer failed.
+    func acknowledgeFailure(projectID: String, deployID: String) {
+        guard let deploy = projects.first(where: { $0.id == projectID })?.latest.first(where: { $0.id == deployID }),
+              deploy.state == .failed, let key = acknowledgement(for: deploy), !acknowledgedFailures.contains(key) else { return }
+        acknowledgedFailures.insert(key)
         updateWobble()
     }
 
@@ -638,7 +650,8 @@ final class Store {
         let place = [deploy.branch, target].compactMap { $0 }.joined(separator: " · ")
         content.body = subject.isEmpty ? place : subject
         content.threadIdentifier = deploy.projectID // a busy project's deploys stack together in Notification Center
-        if let url = deploy.url { content.userInfo = ["url": url.absoluteString] }
+        content.userInfo = DeployNotification.userInfo(for: deploy)
+        if let category = DeployNotification.category(for: deploy) { content.categoryIdentifier = category }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: deploy.id, content: content, trigger: nil))
     }
 
@@ -672,15 +685,76 @@ final class Store {
     }
 }
 
-/// Clicking a notification opens the deploy. Banners show even while the menu is open.
+/// What a deploy notification carries and what its buttons do. Pure, so app/Tests/notification-actions-proof.py
+/// can check it without posting anything.
+enum DeployNotification {
+    static let failedCategory = "deploy.failed"
+    static let liveCategory = "deploy.live"
+    static let acknowledgeAction = "acknowledge"
+    static let openSiteAction = "openSite"
+
+    static var categories: Set<UNNotificationCategory> {
+        [UNNotificationCategory(identifier: failedCategory,
+                                actions: [UNNotificationAction(identifier: acknowledgeAction, title: "Acknowledge")],
+                                intentIdentifiers: []),
+         UNNotificationCategory(identifier: liveCategory,
+                                actions: [UNNotificationAction(identifier: openSiteAction, title: "Open Site")],
+                                intentIdentifiers: [])]
+    }
+
+    /// Failed: Acknowledge. Live with a web address: Open Site. Anything else gets no buttons.
+    static func category(for deploy: Deploy) -> String? {
+        switch deploy.state {
+        case .failed: failedCategory
+        case .ready where deploy.siteURL?.scheme == "https": liveCategory
+        default: nil
+        }
+    }
+
+    static func userInfo(for deploy: Deploy) -> [String: String] {
+        var info = ["projectID": deploy.projectID, "deployID": deploy.id]
+        if let url = deploy.url { info["url"] = url.absoluteString }
+        if let site = deploy.siteURL { info["siteURL"] = site.absoluteString }
+        return info
+    }
+
+    enum Response: Equatable {
+        case open(URL)
+        case acknowledge(projectID: String, deployID: String)
+    }
+
+    /// nil: nothing to do. The banner itself opens the deploy page, as it always has.
+    static func response(action: String, userInfo: [AnyHashable: Any]) -> Response? {
+        // URLs come from API data: only ever hand the browser a web page, never a file:// or app scheme.
+        func https(_ key: String) -> URL? {
+            (userInfo[key] as? String).flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
+        }
+        switch action {
+        case UNNotificationDefaultActionIdentifier: return https("url").map(Response.open)
+        case openSiteAction: return https("siteURL").map(Response.open)
+        case acknowledgeAction:
+            guard let project = userInfo["projectID"] as? String, let deploy = userInfo["deployID"] as? String else { return nil }
+            return .acknowledge(projectID: project, deployID: deploy)
+        default: return nil
+        }
+    }
+}
+
+/// Clicking a notification opens the deploy; its buttons acknowledge a failure or open the live site.
+/// Banners show even while the menu is open.
 private final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    /// Set by Store once it exists. @MainActor, so calling it hops to where Store lives.
+    var acknowledge: (@MainActor (_ projectID: String, _ deployID: String) -> Void)?
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let string = response.notification.request.content.userInfo["url"] as? String,
-              let url = URL(string: string), url.scheme == "https" else { return }
-        NSWorkspace.shared.open(url)
+        switch DeployNotification.response(action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo) {
+        case .open(let url): NSWorkspace.shared.open(url)
+        case .acknowledge(let project, let deploy): await acknowledge?(project, deploy)
+        case nil: break
+        }
     }
 }
