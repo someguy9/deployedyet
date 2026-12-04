@@ -97,7 +97,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "When does it send a notification?",
-    a: "When a deploy fails and when a production deploy goes live. You can turn either one off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say.",
+    a: "When a deploy fails and when a production deploy goes live. You can turn either one off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
   },
   {
     q: "Can I clear a failure without hiding it?",
