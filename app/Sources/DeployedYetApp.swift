@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 
 @main
@@ -49,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // First launch ever: nothing to show in the menu yet, so open Settings on Add Account.
         if !UserDefaults.standard.bool(forKey: "launchedBefore") {
             UserDefaults.standard.set(true, forKey: "launchedBefore")
+            try? SMAppService.mainApp.register() // launch at login defaults on; Settings > General turns it off
             if store.accounts.isEmpty { SettingsWindow.show(store) }
         }
     }
