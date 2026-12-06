@@ -122,9 +122,10 @@ const clone = "git clone https://github.com/someguy9/deployedyet && deployedyet/
             <li class="flex gap-4 p-5 md:p-6">
               <span class="logo-tile" style={`color: ${p.tint === "currentColor" ? "var(--foreground)" : p.tint};`} set:html={logos[p.id]} />
               <div class="min-w-0">
-                <h3 class="font-semibold"><a href={`/${providerPages.find((x) => x.id === p.id)!.slug}`} class="link-inline">{p.name}</a></h3>
+                <h3 class="font-semibold">{p.name}</h3>
                 <p class="mt-1 text-muted-foreground">{p.tracks}</p>
                 <p class="mt-2 text-sm text-muted-foreground"><a href={p.tokenUrl} class="link-inline">Token</a>: {p.token}</p>
+                <a href={`/${providerPages.find((x) => x.id === p.id)!.slug}`} class="link mt-3 inline-flex items-center gap-1 text-sm font-medium">More about {p.name} <span aria-hidden="true">→</span></a>
               </div>
             </li>
           ))}

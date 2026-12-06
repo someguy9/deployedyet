@@ -20,6 +20,7 @@ const tint = (id: keyof typeof logos) => {
   const t = providers.find((x) => x.id === id)!.tint;
   return t === "currentColor" ? "var(--color-ink)" : t;
 };
+const vendor = p.name.replace(" Actions", ""); // the token lives on GitHub, not "GitHub Actions"
 const others = providerPages.filter((x) => x.id !== page.id);
 const apple = "M16.37 12.37c-.03-2.5 2.04-3.7 2.13-3.76-1.16-1.7-2.97-1.93-3.61-1.96-1.54-.16-3 .9-3.78.9-.78 0-1.98-.88-3.26-.86-1.68.03-3.23.98-4.09 2.48-1.75 3.03-.45 7.5 1.25 9.96.83 1.2 1.82 2.55 3.12 2.5 1.25-.05 1.72-.81 3.23-.81s1.94.81 3.26.78c1.35-.02 2.2-1.22 3.02-2.43.95-1.39 1.34-2.74 1.36-2.81-.03-.01-2.6-1-2.63-3.99ZM13.9 5.03c.69-.84 1.16-2 1.03-3.16-1 .04-2.2.67-2.91 1.5-.64.74-1.2 1.92-1.05 3.06 1.11.09 2.24-.56 2.93-1.4Z";
 ---
@@ -31,8 +32,11 @@ const apple = "M16.37 12.37c-.03-2.5 2.04-3.7 2.13-3.76-1.16-1.7-2.97-1.93-3.61-
     <section class="wrap pt-32 pb-16 md:pt-44 md:pb-24">
       <div class="grid items-center gap-12 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] md:gap-16">
         <div>
-          <span class="logo-tile" style={`color: ${tint(page.id)};`} set:html={logos[page.id]} />
-          <h1 class="display mt-6 text-[2.5rem] md:text-[4rem]">{page.h1}</h1>
+          <p class="inline-flex items-center gap-2.5 rounded-full bg-[var(--color-paper-2)] py-1 pr-4 pl-1 text-sm font-medium shadow-[inset_0_0_0_1px_var(--color-rule-strong)]">
+            <span class="logo-tile logo-chip" style={`color: ${tint(page.id)};`} set:html={logos[page.id]} />
+            Deployed Yet? for {p.name}
+          </p>
+          <h1 class="display mt-6 text-[2.5rem] md:text-[3.75rem]">{page.h1}</h1>
           <p class="lede mt-6 max-w-[34rem] text-[1.0625rem] md:text-xl">{page.intro}</p>
           <div class="mt-9 flex flex-col items-start gap-4">
             <a href={DOWNLOAD_URL} class="btn-primary h-14 px-7 text-base">
@@ -67,16 +71,16 @@ const apple = "M16.37 12.37c-.03-2.5 2.04-3.7 2.13-3.76-1.16-1.7-2.97-1.93-3.61-
       <div class="grid gap-10 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:gap-14">
         <div>
           <h2 id="setup-title" class="title">Set it up in a minute.</h2>
-          <p class="mt-4 max-w-sm text-muted-foreground">Your token goes into the Keychain and is only ever sent to {p.name}. There’s no server of mine in the middle.</p>
+          <p class="mt-4 max-w-sm text-muted-foreground">Your token goes into the Keychain and is only ever sent to {vendor}. There’s no server of mine in the middle.</p>
         </div>
         <ol class="card divide-y divide-[var(--border)]">
           {[`Download Deployed Yet? and drag it to Applications.`, ...page.steps].map((step, i) => (
             <li class="flex gap-4 p-5 md:p-6">
               <span class="tabular grid size-7 shrink-0 place-items-center rounded-full bg-[var(--color-paper-3)] text-sm font-semibold">{i + 1}</span>
-              <p class="pt-0.5">
-                {step}
-                {i === 1 && <> <a href={p.tokenUrl} class="link-inline">Open {p.name} tokens</a></>}
-              </p>
+              <div class="pt-0.5">
+                <p>{step}</p>
+                {i === 1 && <a href={p.tokenUrl} class="link mt-2 inline-flex items-center gap-1 text-sm text-muted-foreground">Make one on {vendor} <span aria-hidden="true">→</span></a>}
+              </div>
             </li>
           ))}
         </ol>
@@ -111,6 +115,7 @@ const apple = "M16.37 12.37c-.03-2.5 2.04-3.7 2.13-3.76-1.16-1.7-2.97-1.93-3.61-
           <a href={`/${o.slug}`} class="card link flex items-center gap-4 p-5 md:p-6">
             <span class="logo-tile" style={`color: ${tint(o.id)};`} set:html={logos[o.id]} />
             <span class="font-semibold">{o.navLabel}</span>
+            <span class="ml-auto text-muted-foreground" aria-hidden="true">→</span>
           </a>
         ))}
       </div>
