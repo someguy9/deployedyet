@@ -2,41 +2,61 @@
 // Self-hosted variable Inter: one file, no third-party font request.
 import "@fontsource-variable/inter/wght.css";
 import "~/styles/global.css";
-import { SITE, faqs } from "~/lib/site";
+import { SITE, DOWNLOAD_URL } from "~/lib/site";
 
 interface Props {
   title?: string;
   description?: string;
   noindex?: boolean;
+  /** Questions answered on this page, for FAQPage structured data. Only pass what the page shows. */
+  faqs?: { q: string; a: string }[];
+  /** Name of this page under the homepage, for breadcrumb structured data. */
+  crumb?: string;
 }
 
 const {
-  title = "Deployed Yet? | Vercel, Cloudflare and GitHub deploys in your Mac menu bar",
+  title = "Deployed Yet? | Vercel, Cloudflare & GitHub deploy status for Mac",
   description = "A free, open-source Mac menu bar app that shows whether your Vercel, Cloudflare and GitHub Actions deploys are building, live or broken, across all your accounts and teams.",
   noindex = false,
+  faqs,
+  crumb,
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, SITE).toString();
 
-const structuredData = [
+const structuredData: object[] = [
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     name: "Deployed Yet?",
-    description,
+    description: "A free, open-source Mac menu bar app that shows whether your Vercel, Cloudflare and GitHub Actions deploys are building, live or broken, across all your accounts and teams.",
     url: SITE,
+    downloadUrl: DOWNLOAD_URL,
     applicationCategory: "DeveloperApplication",
     operatingSystem: "macOS 14 or later",
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     isAccessibleForFree: true,
     license: "https://opensource.org/licenses/MIT",
+    author: { "@type": "Person", name: "Andy Feliciotti", url: "https://drawne.com" },
   },
-  {
+];
+if (faqs?.length) {
+  structuredData.push({
     "@context": "https://schema.org",
     "@type": "FAQPage",
     mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
-  },
-];
+  });
+}
+if (crumb) {
+  structuredData.push({
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Deployed Yet?", item: SITE },
+      { "@type": "ListItem", position: 2, name: crumb, item: canonical },
+    ],
+  });
+}
 ---
 
 <!doctype html>

@@ -1,0 +1,136 @@
+---
+// One landing page per provider: /vercel, /cloudflare, /github-actions. Copy lives in providerPages (site.ts).
+import Layout from "~/layouts/Layout.astro";
+import SiteNav from "~/components/SiteNav.astro";
+import SiteFooter from "~/components/SiteFooter.astro";
+import MenuMock from "~/components/MenuMock.astro";
+import { DOWNLOAD_URL, GITHUB_MARK, REPO_URL, providerPages, providers, type ProviderPage } from "~/lib/site";
+import vercel from "~/icons/vercel.svg?raw";
+import cloudflare from "~/icons/cloudflare.svg?raw";
+import githubactions from "~/icons/githubactions.svg?raw";
+
+export function getStaticPaths() {
+  return providerPages.map((page) => ({ params: { provider: page.slug }, props: { page } }));
+}
+
+const { page } = Astro.props as { page: ProviderPage };
+const logos = { vercel, cloudflare, githubactions };
+const p = providers.find((x) => x.id === page.id)!;
+const tint = (id: keyof typeof logos) => {
+  const t = providers.find((x) => x.id === id)!.tint;
+  return t === "currentColor" ? "var(--color-ink)" : t;
+};
+const others = providerPages.filter((x) => x.id !== page.id);
+const apple = "M16.37 12.37c-.03-2.5 2.04-3.7 2.13-3.76-1.16-1.7-2.97-1.93-3.61-1.96-1.54-.16-3 .9-3.78.9-.78 0-1.98-.88-3.26-.86-1.68.03-3.23.98-4.09 2.48-1.75 3.03-.45 7.5 1.25 9.96.83 1.2 1.82 2.55 3.12 2.5 1.25-.05 1.72-.81 3.23-.81s1.94.81 3.26.78c1.35-.02 2.2-1.22 3.02-2.43.95-1.39 1.34-2.74 1.36-2.81-.03-.01-2.6-1-2.63-3.99ZM13.9 5.03c.69-.84 1.16-2 1.03-3.16-1 .04-2.2.67-2.91 1.5-.64.74-1.2 1.92-1.05 3.06 1.11.09 2.24-.56 2.93-1.4Z";
+---
+
+<Layout title={page.title} description={page.description} faqs={page.faqs} crumb={p.name}>
+  <SiteNav />
+
+  <main id="main">
+    <section class="wrap pt-32 pb-16 md:pt-44 md:pb-24">
+      <div class="grid items-center gap-12 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] md:gap-16">
+        <div>
+          <span class="logo-tile" style={`color: ${tint(page.id)};`} set:html={logos[page.id]} />
+          <h1 class="display mt-6 text-[2.5rem] md:text-[4rem]">{page.h1}</h1>
+          <p class="lede mt-6 max-w-[34rem] text-[1.0625rem] md:text-xl">{page.intro}</p>
+          <div class="mt-9 flex flex-col items-start gap-4">
+            <a href={DOWNLOAD_URL} class="btn-primary h-14 px-7 text-base">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[18px]" fill="currentColor"><path d={apple}/></svg>
+              Download for macOS
+            </a>
+            <a href={REPO_URL} class="link -my-2.5 inline-flex items-center gap-2 py-2.5 text-[0.9375rem] text-muted-foreground">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="size-4" fill="currentColor"><path d={GITHUB_MARK}/></svg>
+              Free and open source, for macOS 14 or later
+            </a>
+          </div>
+        </div>
+        <div class="lit-menu relative mx-auto w-full max-w-[380px]">
+          <MenuMock label={`The Deployed Yet? menu open under its icon in the Mac menu bar, listing ${p.name} deploys alongside others, with one build in progress.`} />
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap py-16 md:py-24" aria-labelledby="points-title">
+      <h2 id="points-title" class="title max-w-2xl">What you see for {p.name}.</h2>
+      <div class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {page.points.map((pt) => (
+          <article class="card p-6">
+            <h3 class="text-lg font-bold tracking-[-0.015em]">{pt.head}</h3>
+            <p class="mt-2 text-muted-foreground">{pt.body}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section class="wrap py-16 md:py-24" aria-labelledby="setup-title">
+      <div class="grid gap-10 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:gap-14">
+        <div>
+          <h2 id="setup-title" class="title">Set it up in a minute.</h2>
+          <p class="mt-4 max-w-sm text-muted-foreground">Your token goes into the Keychain and is only ever sent to {p.name}. There’s no server of mine in the middle.</p>
+        </div>
+        <ol class="card divide-y divide-[var(--border)]">
+          {[`Download Deployed Yet? and drag it to Applications.`, ...page.steps].map((step, i) => (
+            <li class="flex gap-4 p-5 md:p-6">
+              <span class="tabular grid size-7 shrink-0 place-items-center rounded-full bg-[var(--color-paper-3)] text-sm font-semibold">{i + 1}</span>
+              <p class="pt-0.5">
+                {step}
+                {i === 1 && <> <a href={p.tokenUrl} class="link-inline">Open {p.name} tokens</a></>}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+
+    <section id="faq" class="wrap py-16 md:py-24" aria-labelledby="faq-title">
+      <div class="grid gap-10 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:gap-14">
+        <div>
+          <h2 id="faq-title" class="title">{p.name} questions.</h2>
+          <p class="mt-4 max-w-xs text-muted-foreground">More answers on the <a href="/#faq" class="link-inline">homepage FAQ</a>, or <a href={`${REPO_URL}/issues`} class="link-inline">open an issue on GitHub</a>.</p>
+        </div>
+        <div class="card divide-y divide-[var(--border)]">
+          {page.faqs.map((f) => (
+            <details class="faq p-5 md:p-6">
+              <summary class="-mx-5 -mt-5 flex cursor-pointer list-none items-center justify-between gap-4 px-5 pt-5 font-semibold md:-mx-6 md:-mt-6 md:px-6 md:pt-6">
+                {f.q}
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="chev size-4 shrink-0 text-muted-foreground" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+              <p class="mt-3 text-muted-foreground">{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap py-16 md:py-24" aria-labelledby="others-title">
+      <h2 id="others-title" class="title max-w-2xl">Deploy somewhere else too?</h2>
+      <p class="mt-4 max-w-xl text-muted-foreground">Add as many accounts as you want. Everything ends up in the same menu, with broken and building stuff first.</p>
+      <div class="mt-8 grid gap-4 sm:grid-cols-2">
+        {others.map((o) => (
+          <a href={`/${o.slug}`} class="card link flex items-center gap-4 p-5 md:p-6">
+            <span class="logo-tile" style={`color: ${tint(o.id)};`} set:html={logos[o.id]} />
+            <span class="font-semibold">{o.navLabel}</span>
+          </a>
+        ))}
+      </div>
+    </section>
+
+    <section id="install" class="wrap pt-8 pb-20 md:pt-12 md:pb-28" aria-labelledby="install-title">
+      <div class="cta card relative overflow-hidden px-5 pt-16 pb-12 text-center md:px-12 md:pt-24 md:pb-16">
+        <div class="relative mx-auto flex max-w-xl flex-col items-center">
+          <img src="/icon-192.png" alt="" width="96" height="96" class="cta-icon" />
+          <h2 id="install-title" class="display mt-8 text-[2.5rem] md:text-[3.75rem]">Go close that {p.name} tab.</h2>
+          <p class="lede mt-4 text-[1.0625rem] md:text-lg">Free, open source, and it keeps itself up to date.</p>
+          <a href={DOWNLOAD_URL} class="btn-primary mt-9 h-14 px-7 text-base">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[18px]" fill="currentColor"><path d={apple}/></svg>
+            Download for macOS
+          </a>
+          <p class="mt-4 text-sm text-muted-foreground">Needs macOS 14 or later. Drag it to Applications and you’re done.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <SiteFooter />
+</Layout>

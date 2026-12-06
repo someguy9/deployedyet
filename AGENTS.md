@@ -11,6 +11,7 @@ When a change alters what the app shows or how it works, update the site in the 
 - `site/src/components/MenuMock.astro` mirrors `app/Sources/MenuView.swift` (header, filters, sections, rows, footer).
 - `site/src/components/SettingsMock.astro` mirrors `app/Sources/SettingsView.swift` (sidebar, account pane, project groups).
 - `site/src/lib/site.ts` and `site/src/pages/index.astro` hold the provider token permissions, what each provider tracks, features, the tour list and the FAQ. A new token permission also goes in the app's hint (`Provider` in `app/Sources/Models.swift`) and the README table.
+- `providerPages` in `site/src/lib/site.ts` holds the copy for the provider landing pages (`/vercel`, `/cloudflare`, `/github-actions`, built by `site/src/pages/[provider].astro`). They're there for search, so keep their titles leading with the search phrase. A new page also goes in `site/public/sitemap.xml`.
 - `site/src/pages/privacy.astro` covers anything that changes what leaves the Mac.
 
 Match the app's real strings, sizes in points and order. When you can't tell if the site needs a change, check: does the mock or copy still describe the app as it now is?

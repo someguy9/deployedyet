@@ -1,0 +1,28 @@
+---
+// The floating nav. On the homepage its links are in-page anchors; elsewhere they point back to them.
+import { REPO_URL, GITHUB_MARK } from "~/lib/site";
+
+const home = Astro.url.pathname === "/";
+const at = (hash: string) => (home ? hash : `/${hash}`);
+---
+
+<a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-card focus:px-4 focus:py-2">Skip to content</a>
+
+<nav class="nav fixed inset-x-0 top-3 z-50 mx-auto w-[calc(100%-1.5rem)] max-w-5xl md:top-4">
+  <div class="flex items-center justify-between rounded-full py-1.5 pr-1.5 pl-2 md:py-2 md:pr-2">
+    <a href="/" class="flex items-center gap-2.5 rounded-full pr-2 font-semibold tracking-[-0.01em]">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+      Deployed Yet?
+    </a>
+    <div class="flex items-center gap-1">
+      <a href={at("#tour")} class="link hidden rounded-full px-3 py-1.5 text-sm text-muted-foreground md:inline-flex">The app</a>
+      <a href={at("#providers")} class="link hidden rounded-full px-3 py-1.5 text-sm text-muted-foreground md:inline-flex">Providers</a>
+      <a href={at("#faq")} class="link hidden rounded-full px-3 py-1.5 text-sm text-muted-foreground md:inline-flex">FAQ</a>
+      <a href="/changelog" class="link hidden rounded-full px-3 py-1.5 text-sm text-muted-foreground md:inline-flex">Changelog</a>
+      <a href={REPO_URL} class="link inline-flex size-9 items-center justify-center rounded-full text-muted-foreground md:size-10" aria-label="Deployed Yet? on GitHub" title="View on GitHub">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="size-[18px]" fill="currentColor"><path d={GITHUB_MARK}/></svg>
+      </a>
+      <a href={at("#install")} class="btn-primary h-9 px-4 text-sm md:h-10 md:px-5">Download</a>
+    </div>
+  </div>
+</nav>

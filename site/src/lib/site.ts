@@ -112,3 +112,106 @@ export const faqs: { q: string; a: string }[] = [
     a: "Open Deployed Yet? again from Spotlight or Finder and Settings pops up.",
   },
 ];
+
+export const GITHUB_MARK = "M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z";
+
+export type ProviderPage = {
+  id: Provider["id"];
+  slug: string;
+  navLabel: string;
+  title: string; // <title>, under ~60 characters, leading with the search phrase
+  description: string; // meta description, under ~155 characters
+  h1: string;
+  intro: string;
+  points: { head: string; body: string }[];
+  steps: string[]; // after "Download the app"; the token step links to the provider's token page
+  faqs: { q: string; a: string }[];
+};
+
+/** One landing page per provider (/vercel, /cloudflare, /github-actions). Same rule as the rest: only what the app really does. */
+export const providerPages: ProviderPage[] = [
+  {
+    id: "vercel",
+    slug: "vercel",
+    navLabel: "Vercel deploy status",
+    title: "Vercel Deploy Status in Your Mac Menu Bar | Deployed Yet?",
+    description: "A free, open-source Mac menu bar app that shows your Vercel production and preview deploys as they build, go live or fail, across all your teams.",
+    h1: "Vercel deploy status, right in your Mac menu bar.",
+    intro: "Push, then go back to work. The icon shows a ? while Vercel builds, a ✓ when the deploy is live and a ! when it fails. No dashboard tab to keep refreshing.",
+    points: [
+      { head: "Production and preview deploys", body: "Every project you pick, with the branch, the short commit, how long it took to build and when it shipped. Building rows show a live timer." },
+      { head: "All your teams in one list", body: "Add a token for each Vercel team and their projects end up in the same menu, newest and broken first." },
+      { head: "Failures you can act on", body: "When Vercel reports why a build or domain assignment failed, the message or code shows in the row. Click it to open that deployment on Vercel." },
+      { head: "A notification when it matters", body: "You get one when a deploy fails and when a production deploy goes live. Click the bell on a building row to hear about just that one." },
+      { head: "Quiet previews", body: "If one repo builds previews all day, right-click it and stop tracking its previews. Production keeps showing." },
+      { head: "Checks right after you push", body: "Turn on “Check right after I push” and point it at your repos folder. It checks every 5 seconds for a minute after each push, so the ? shows up fast." },
+    ],
+    steps: [
+      "Make a Vercel token for your team and give it an expiry date.",
+      "Open Settings, add a Vercel account and paste the token.",
+      "Pick the projects you care about. They show up in the menu right away.",
+    ],
+    faqs: [
+      { q: "Does Vercel have a read-only token?", a: "Not yet. You can scope a token to one team and give it an expiry date, so do that. The app only reads deployments and never writes anything, and you can check the code on GitHub." },
+      { q: "Does it show preview deploys?", a: "Yes. Previews are tracked by default, and you can turn them off for any project by right-clicking it in the menu." },
+      { q: "Can I track more than one Vercel team?", a: "Yes. Add one token per team. Every team’s projects end up in the same list, and you can collapse each group in Settings." },
+      { q: "How often does it check Vercel?", a: "Every 5 seconds while something is building and once a minute otherwise. If Vercel rate limits it, it backs off, and it catches up when your Mac wakes." },
+    ],
+  },
+  {
+    id: "cloudflare",
+    slug: "cloudflare",
+    navLabel: "Cloudflare deploy status",
+    title: "Cloudflare Deploy Status in Your Mac Menu Bar | Deployed Yet?",
+    description: "Watch Cloudflare Workers, Workers Builds and Pages deploys from your Mac menu bar. Free and open source, with every account your token can see.",
+    h1: "Cloudflare Workers and Pages deploys in your menu bar.",
+    intro: "See when a Worker or Pages project is building, live or broken without opening the Cloudflare dashboard. One token covers every account it can see.",
+    points: [
+      { head: "Workers, Workers Builds and Pages", body: "Git builds show while they run, with the branch and commit. Pages deploys and Workers Builds both land in the same list." },
+      { head: "wrangler deploy counts too", body: "A plain wrangler deploy has no build for Cloudflare to report, so it shows up as “just shipped” for two minutes when it goes live." },
+      { head: "Failure details in the row", body: "Failed Pages stages and terminated Workers builds show in the row when Cloudflare reports them. Acknowledge one to keep it visible without the noise." },
+      { head: "Every account the token can see", body: "Multiple Cloudflare accounts on one token all show up. Add more tokens if your accounts are split up." },
+      { head: "Mixed with your other deploys", body: "Track Vercel and GitHub Actions too and every row leads with its provider’s logo, so you can tell them apart at a glance." },
+      { head: "Easy on your API limits", body: "It checks every 5 seconds while something is building and once a minute otherwise, and backs off if Cloudflare rate limits it." },
+    ],
+    steps: [
+      "Make a custom Cloudflare API token with Read access to Account Settings, Workers Scripts, Workers Builds Configuration and Cloudflare Pages.",
+      "Open Settings, add a Cloudflare account and paste the token.",
+      "Pick the Workers and Pages projects you want to watch.",
+    ],
+    faqs: [
+      { q: "Why does a Worker say “deployed” but never “building”?", a: "When you run wrangler deploy yourself, there’s no build for Cloudflare to report, so the app only sees when it went live. Workers that build from git (Workers Builds) do show “building”, as long as your token has Read access to Workers Builds Configuration." },
+      { q: "Which permissions does the Cloudflare token need?", a: "Read access to Account Settings, Workers Scripts, Workers Builds Configuration and Cloudflare Pages. Nothing with write access." },
+      { q: "Does it work with Cloudflare Pages?", a: "Yes. Pages deploys show their branch, commit and status, and a failed stage shows in the row when Cloudflare reports it." },
+      { q: "Can I watch more than one Cloudflare account?", a: "Yes. A token that can see several accounts covers all of them, and you can add more tokens." },
+    ],
+  },
+  {
+    id: "githubactions",
+    slug: "github-actions",
+    navLabel: "GitHub Actions status",
+    title: "GitHub Actions Status in Your Mac Menu Bar | Deployed Yet?",
+    description: "See your GitHub Actions deploy workflows building, passing or failing from your Mac menu bar. Free, open source, grouped by commit.",
+    h1: "GitHub Actions runs, grouped by commit, in your menu bar.",
+    intro: "If you deploy with GitHub Actions, the icon tells you when a push is still running, when it passed and when a workflow broke.",
+    points: [
+      { head: "Grouped by commit", body: "Each push is one row. Expand it to see every fetched workflow run, with in-progress and failed runs first." },
+      { head: "Retries and exact runs", body: "See each run’s status and retry attempt, then open that exact run on GitHub for its jobs and logs." },
+      { head: "No cron noise", body: "Scheduled runs and bot runs don’t count, so the icon only reacts to your pushes." },
+      { head: "Notifications on failure", body: "Get told when a run fails. Click the bell on a running row to hear when just that one finishes." },
+      { head: "Read-only token", body: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from. It stays in your Keychain." },
+      { head: "Next to Vercel and Cloudflare", body: "Track your other deploys too and they all end up in one menu, sorted with broken and building stuff first." },
+    ],
+    steps: [
+      "Make a fine-grained GitHub token with Read access to Actions and Metadata on the repos you deploy from.",
+      "Open Settings, add a GitHub account and paste the token.",
+      "Pick the repos you want to watch.",
+    ],
+    faqs: [
+      { q: "Which permissions does the GitHub token need?", a: "A fine-grained token with Read access to Actions and Metadata, limited to the repos you deploy from." },
+      { q: "Does it show scheduled workflows?", a: "No. Cron jobs and bot runs are left out so the icon only reacts to pushes." },
+      { q: "Can I see why a workflow failed?", a: "Expand the row to see each workflow run and its retry attempt, then click one to open that exact run on GitHub with its jobs and logs." },
+      { q: "Does it work with GitHub Enterprise?", a: "It talks to api.github.com, so it works with repos on github.com." },
+    ],
+  },
+];
