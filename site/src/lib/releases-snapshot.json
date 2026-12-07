@@ -1,5 +1,12 @@
 [
   {
+    "tag_name": "v0.1.18",
+    "published_at": "2026-12-07T19:45:32Z",
+    "body": "## Use the menu from the keyboard\n\n- **Arrow keys move through deployments.** Press ↓ and ↑ to select a row, even while you're typing in search, then **Return** to open the deploy or **Option-Return** to open its site. Type a query, press ↓, press Return: done.\n- **Expand GitHub workflows with → and ←** on the selected row.\n- **Search failure reasons.** Searching now matches the failure details a provider reports, so \"npm ERR\" finds the build that hit it.\n- The selection follows a project when a refresh brings in a newer deploy, and input methods (Japanese, Chinese and others) keep their arrow keys and Return while composing.\n\n**macOS 14 or later · Apple Silicon and Intel · Version 0.1.18 (build 19)**\n\nBuilt from merged commit `aa4ec81edba365676fc49b97009c12a5a4c08b8c` on `main`. Developer ID signed, Apple-notarized, stapled and Gatekeeper-verified. The attached `appcast.xml` carries the Sparkle-signed update enclosure.\n\nDMG SHA-256: `d187c6dee020c064115b055461a41f496ddc6dd0ad6987c620b37acaa8111af8`\n\nChanges: https://github.com/someguy9/deployedyet/pull/28\n",
+    "draft": false,
+    "prerelease": false
+  },
+  {
     "tag_name": "v0.1.17",
     "published_at": "2026-12-04T19:33:11Z",
     "body": "## Act on notifications, and know when they're off\n\n- **Act on notifications.** A failed-deploy notification has an **Acknowledge** button that clears that failure, the same way right-clicking it in the menu does. A live notification has an **Open Site** button when the deploy has a site address. Clicking the notification itself still opens the deploy.\n- **Know when notifications are off.** If macOS has notifications turned off for Deployed Yet?, Settings → General says so and links to the switch in System Settings. If you were never asked, it offers **Allow Notifications…**.\n- **Launches at login by default** on new installs. Existing installs keep their current choice, and Settings → General turns it off.\n\n**macOS 14 or later · Apple Silicon and Intel · Version 0.1.17 (build 18)**\n\nBuilt from merged commit `fadb7f6ef339894c3ccf54b8f5a4c6e3af62b15c` on `main`. Developer ID signed, Apple-notarized, stapled and Gatekeeper-verified. The attached `appcast.xml` carries the independently verified Sparkle-signed update enclosure.\n\nDMG SHA-256: `21ab316879acd7b87a9ef283aad18d44e6b2763769f0caaf313748afdddc0a6e`\n\nChanges: https://github.com/someguy9/deployedyet/pull/25, https://github.com/someguy9/deployedyet/pull/26\n",
