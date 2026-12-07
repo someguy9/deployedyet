@@ -117,12 +117,12 @@ MainActor.assumeIsolated {
     let outDir = URL(fileURLWithPath: CommandLine.arguments[1])
     let now = Date()
     func deploy(_ id: String, _ provider: Provider, _ state: DeployState, minutesAgo: Double, message: String,
-                detail: String? = nil, workflows: [DeployWorkflow]? = nil) -> Deploy {
-        var d = Deploy(id: id, provider: provider, projectID: id, projectName: id, accountLabel: "fixture", team: "team",
+                detail: String? = nil, workflows: [DeployWorkflow]? = nil, project: String? = nil, site: Bool = true) -> Deploy {
+        var d = Deploy(id: id, provider: provider, projectID: project ?? id, projectName: project ?? id, accountLabel: "fixture", team: "team",
                        state: state, isProduction: true, branch: "main", message: message,
                        createdAt: now.addingTimeInterval(-minutesAgo * 60), startedAt: now.addingTimeInterval(-minutesAgo * 60),
                        duration: state == .building ? nil : 52, url: URL(string: "https://example.com/deploy/\(id)"),
-                       siteURL: URL(string: "https://\(id).example.com"), projectURL: nil, commit: "a1b2c3d4e5f6")
+                       siteURL: site ? URL(string: "https://\(id).example.com") : nil, projectURL: nil, commit: "a1b2c3d4e5f6")
         d.failureDetail = detail
         d.workflows = workflows
         return d
@@ -260,6 +260,39 @@ MainActor.assumeIsolated {
         await expectOpen(failed.url, "selection clamps to the only row matching the failure detail")
         await left()
         check(passed == [123], "← with a row selected but no workflows reaches the field (cursor movement)")
+
+        @MainActor func type(_ text: String) async {
+            fieldEditor?.selectAll(nil)
+            fieldEditor?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        // A GitHub row selected while there's a query: ←/→ edit the query, they don't fold workflows.
+        await type("api")
+        await expectOpen(github.url, "selection lands on the GitHub row")
+        let before = host.fittingSize.height
+        await left(); await right()
+        check(passed == [124] && host.fittingSize.height == before, "←/→ with a query move the caret, not the workflows")
+
+        // An input method composing in the search field keeps ↓ and Return.
+        fieldEditor?.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        let openedBefore = opened.count
+        await down()
+        check(passed == [125], "↓ while composing goes to the input method")
+        await enter()
+        check(passed == [36] && opened.count == openedBefore, "Return while composing commits text, opens nothing")
+        fieldEditor?.unmarkText()
+
+        // A refresh replaces the selected deploy with a newer one for the same project: the selection follows it.
+        await type("")
+        store.menuOpen = false; try? await Task.sleep(for: .milliseconds(200)); store.menuOpen = true
+        for _ in 0..<3 { await down() } // checkout, marketing, api
+        await expectOpen(github.url, "↓↓↓ from a fresh open selects the GitHub row")
+        let rebuilt = deploy("api-2", .github, .building, minutesAgo: 0.5, message: "Retry", project: "api", site: false)
+        store.rows = [older, github, building, failed].map { $0.id == "api" ? rebuilt : $0 }
+        try? await Task.sleep(for: .milliseconds(300))
+        await expectOpen(rebuilt.url, "selection follows the project when a refresh replaces its deploy")
+        await key(36, "\r", .option)
+        check(passed == [36], "⌥Return on a row without a site is left alone")
 
         fieldEditor?.selectAll(nil)
         fieldEditor?.insertText("nothing-matches", replacementRange: NSRange(location: NSNotFound, length: 0))

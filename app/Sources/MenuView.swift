@@ -9,7 +9,10 @@ struct MenuView: View {
     @FocusState private var searchFocused: Bool
     /// Keyboard selection, by deploy id: ↑/↓ move it, Return opens it.
     @State private var selectedID: String?
-    @State private var keyMonitor: Any?
+    /// The selected row's project, so a refresh that replaces its deploy keeps the selection on that project.
+    @State private var selectedProject: String?
+    /// One monitor for the app, owned by the menu view that appeared last.
+    @MainActor private static var keyMonitor: Any?
     /// The panel this menu is drawn in. Open panels and alert sheets are NSPanels too, so the key monitor checks identity.
     @State private var menuWindow: NSWindow?
 
@@ -140,30 +143,42 @@ struct MenuView: View {
         .frame(width: 380)
         .background(WindowReader { menuWindow = $0 })
         .onChange(of: orderedRows.map(\.id)) { old, new in
-            // A filter or refresh dropped the selected row: keep the same position, or clear when nothing is left.
+            // A filter or refresh dropped the selected row: follow the same project's newer deploy, else keep the
+            // same position, or clear when nothing is left.
             guard let id = selectedID, !new.contains(id) else { return }
-            selectedID = new.isEmpty ? nil : new[min(old.firstIndex(of: id) ?? 0, new.count - 1)]
+            if let same = orderedRows.first(where: { projectKey($0) == selectedProject }) {
+                selectedID = same.id
+            } else {
+                selectedID = new.isEmpty ? nil : new[min(old.firstIndex(of: id) ?? 0, new.count - 1)]
+            }
+        }
+        .onChange(of: selectedID) {
+            if let row = orderedRows.first(where: { $0.id == selectedID }) { selectedProject = projectKey(row) }
+            else if selectedID == nil { selectedProject = nil }
         }
         .onChange(of: store.menuOpen) { if !store.menuOpen { selectedID = nil } }
         // A local monitor sees keys before the search field's editor does, so ↑/↓ work while typing a query.
+        // Not removed on disappear: MenuBarExtra doesn't reliably call onAppear on every open, and the window
+        // check keeps it inert everywhere else. Replaced, not added to, so there is only ever one.
         .onAppear {
-            guard keyMonitor == nil else { return }
-            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if let old = Self.keyMonitor { NSEvent.removeMonitor(old) }
+            Self.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 // Only this menu's panel: not Settings, the folder picker or an alert.
                 guard let window = event.window, window === menuWindow else { return event }
                 return handleKey(event) ? nil : event
             }
         }
-        .onDisappear {
-            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-            keyMonitor = nil
-        }
     }
+
+    private func projectKey(_ deploy: Deploy) -> String { "\(deploy.provider.rawValue)/\(deploy.projectID)" }
 
     /// ↓/↑ select, Return opens the deploy, ⌥Return its site, →/← show and hide workflows. Returns false to pass the key on.
     private func handleKey(_ event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         guard mods.subtracting(.option).isEmpty, !store.rows.isEmpty else { return false }
+        // An input method is composing: arrows pick candidates and Return commits the text.
+        let editor = menuWindow?.firstResponder as? NSTextView
+        if editor?.hasMarkedText() == true { return false }
         let rows = orderedRows
         let index = rows.firstIndex { $0.id == selectedID }
         let selected = index.map { rows[$0] }
@@ -175,12 +190,13 @@ struct MenuView: View {
             guard let index else { return false }
             selectedID = rows[max(index - 1, 0)].id
         case 36, 76: // Return, keypad Enter
-            guard let selected else { return false }
-            openDeploy(mods.contains(.option) ? selected.siteURL : selected.url)
-        case 124 where mods.isEmpty: // →
+            guard let selected, let url = mods.contains(.option) ? selected.siteURL : selected.url else { return false }
+            openDeploy(url)
+        // ←/→ move the caret while there's a query to edit.
+        case 124 where mods.isEmpty && filter.query.isEmpty: // →
             guard let selected, selected.workflows?.isEmpty == false else { return false }
             expandedWorkflowDeployments.insert(selected.id)
-        case 123 where mods.isEmpty: // ←
+        case 123 where mods.isEmpty && filter.query.isEmpty: // ←
             guard let selected, selected.workflows?.isEmpty == false else { return false }
             expandedWorkflowDeployments.remove(selected.id)
         default:
