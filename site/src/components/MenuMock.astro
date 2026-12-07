@@ -61,7 +61,7 @@ const { label } = Astro.props;
         <span class="button">Clear</span>
       </p>
       <p class="history"><span class="checkbox"></span>Show recent fetched history</p>
-      <p class="count">{rows.length} of {rows.length} deployments</p>
+      <p class="count"><span>{rows.length} of {rows.length} deployments</span><span class="hint">↑↓ to select, Return to open</span></p>
     </div>
     <div class="list">
       {sections.map((s) => (
@@ -186,7 +186,8 @@ const { label } = Astro.props;
   .popup svg { width: calc(10 * var(--pt)); height: calc(10 * var(--pt)); color: var(--color-mac-label-2); }
   .history { display: flex; align-items: center; gap: calc(5 * var(--pt)); }
   .checkbox { width: calc(14 * var(--pt)); height: calc(14 * var(--pt)); border-radius: calc(3 * var(--pt)); background: var(--color-mac-fill); box-shadow: inset 0 0 0 1px var(--color-mac-hairline); }
-  .count { font-size: calc(10.5 * var(--pt)); color: var(--color-mac-label-2); }
+  .count { display: flex; justify-content: space-between; gap: calc(8 * var(--pt)); font-size: calc(10.5 * var(--pt)); color: var(--color-mac-label-2); }
+  .count .hint { color: var(--color-mac-label-3); }
   .logo { display: block; width: calc(9 * var(--pt)); height: calc(9 * var(--pt)); margin-right: calc(1 * var(--pt)); opacity: 0.8; }
   .logo :global(svg) { display: block; width: 100%; height: 100%; }
   .list { padding: 0 calc(4 * var(--pt)) calc(4 * var(--pt)); }

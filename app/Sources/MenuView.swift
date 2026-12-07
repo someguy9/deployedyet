@@ -7,6 +7,9 @@ struct MenuView: View {
     @State private var showMonitoring = false
     @State private var expandedWorkflowDeployments: Set<String> = []
     @FocusState private var searchFocused: Bool
+    /// Keyboard selection, by deploy id: ↑/↓ move it, Return opens it.
+    @State private var selectedID: String?
+    @State private var keyMonitor: Any?
 
     private var displayedRows: [Deploy] { showRecentHistory ? store.recentFetchedRows : store.rows }
     private var matchingRows: [Deploy] { displayedRows.filter(filter.matches) }
@@ -25,6 +28,9 @@ struct MenuView: View {
         }
         return order.compactMap { title in groups[title].map { (title, $0) } }
     }
+
+    /// Rows in the order the menu draws them, for keyboard selection.
+    private var orderedRows: [Deploy] { sections.flatMap(\.rows) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -50,6 +56,7 @@ struct MenuView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
                 } else {
+                ScrollViewReader { proxy in
                 ScrollView {
                     // Only label the parts of a row that differ between rows: one team or one provider is noise.
                     let showTeam = Set(displayedRows.map(\.team)).count > 1
@@ -68,7 +75,7 @@ struct MenuView: View {
                             // Keyed by the whole deploy, not its id: a row that went building → ready while the menu sat
                             // open (or hidden) was being reused as-is, spinner and all.
                             ForEach(section.rows, id: \.self) { deploy in
-                                DeployRow(deploy: deploy, showTeam: showTeam, showProvider: showProvider, workflowsExpanded: Binding(
+                                DeployRow(deploy: deploy, showTeam: showTeam, showProvider: showProvider, isSelected: deploy.id == selectedID, workflowsExpanded: Binding(
                                     get: { expandedWorkflowDeployments.contains(deploy.id) },
                                     set: { expanded in
                                         if expanded { expandedWorkflowDeployments.insert(deploy.id) }
@@ -83,6 +90,11 @@ struct MenuView: View {
                 }
                 .frame(maxHeight: showMonitoring ? 280 : 440)
                 .fixedSize(horizontal: false, vertical: true)
+                .onChange(of: selectedID) {
+                    // ForEach is keyed by the whole deploy, so scroll to that, not the id.
+                    if let deploy = orderedRows.first(where: { $0.id == selectedID }) { proxy.scrollTo(deploy) }
+                }
+                }
                 }
             }
 
@@ -124,6 +136,54 @@ struct MenuView: View {
             .padding(.vertical, 10)
         }
         .frame(width: 380)
+        .onChange(of: orderedRows.map(\.id)) { old, new in
+            // A filter or refresh dropped the selected row: keep the same position, or clear when nothing is left.
+            guard let id = selectedID, !new.contains(id) else { return }
+            selectedID = new.isEmpty ? nil : new[min(old.firstIndex(of: id) ?? 0, new.count - 1)]
+        }
+        .onChange(of: store.menuOpen) { if !store.menuOpen { selectedID = nil } }
+        // A local monitor sees keys before the search field's editor does, so ↑/↓ work while typing a query.
+        .onAppear {
+            guard keyMonitor == nil else { return }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                // Only the MenuBarExtra panel; Settings is a plain window.
+                guard event.window is NSPanel else { return event }
+                return handleKey(event) ? nil : event
+            }
+        }
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
+    }
+
+    /// ↓/↑ select, Return opens the deploy, ⌥Return its site, →/← show and hide workflows. Returns false to pass the key on.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard mods.subtracting(.option).isEmpty, !store.rows.isEmpty else { return false }
+        let rows = orderedRows
+        let index = rows.firstIndex { $0.id == selectedID }
+        let selected = index.map { rows[$0] }
+        switch event.keyCode {
+        case 125 where mods.isEmpty: // ↓
+            guard !rows.isEmpty else { return false }
+            selectedID = rows[index.map { min($0 + 1, rows.count - 1) } ?? 0].id
+        case 126 where mods.isEmpty: // ↑, stays on the first row
+            guard let index else { return false }
+            selectedID = rows[max(index - 1, 0)].id
+        case 36, 76: // Return, keypad Enter
+            guard let selected else { return false }
+            openDeploy(mods.contains(.option) ? selected.siteURL : selected.url)
+        case 124 where mods.isEmpty: // →
+            guard let selected, selected.workflows?.isEmpty == false else { return false }
+            expandedWorkflowDeployments.insert(selected.id)
+        case 123 where mods.isEmpty: // ←
+            guard let selected, selected.workflows?.isEmpty == false else { return false }
+            expandedWorkflowDeployments.remove(selected.id)
+        default:
+            return false
+        }
+        return true
     }
 
     private var monitoringStatus: some View {
@@ -213,6 +273,9 @@ struct MenuView: View {
                 Text("\(matchingRows.count) of \(displayedRows.count) deployments")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Text("↑↓ to select, Return to open")
+                    .font(.caption).foregroundStyle(.tertiary)
+                    .help("Arrow keys move through deployments. Return opens the deploy, Option-Return opens the site, → and ← show and hide workflows.")
             }
         }
         .padding(.horizontal, 14)
@@ -309,6 +372,13 @@ struct StatusBadge: View {
     NSApp.keyWindow?.close()
 }
 
+/// Opening a deploy, workflow or site from the menu, by click or keyboard.
+@MainActor func openDeploy(_ url: URL?) {
+    guard url != nil else { return }
+    Analytics.shared.capture(.deploymentOpened)
+    openAndClose(url)
+}
+
 @MainActor func openAndClose(_ url: URL?) {
     // Links are built from API data: only ever hand the browser a web page, never a file:// or app scheme.
     guard let url, url.scheme == "https" else { return }
@@ -321,6 +391,7 @@ struct DeployRow: View {
     let deploy: Deploy
     var showTeam = true
     var showProvider = true
+    var isSelected = false
     @Binding var workflowsExpanded: Bool
     @State private var hovering = false
 
@@ -438,14 +509,14 @@ struct DeployRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(hovering ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
+        .background(hovering || isSelected ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .onTapGesture { open(deploy.url) }
         // VoiceOver: one element per row that reads like the row looks, with the extras as named actions.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilitySummary)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { open(deploy.url) }
         .accessibilityAction(named: store.watched.contains(deploy.id) ? "Stop watching" : "Notify me when it finishes") {
             if deploy.state == .building { store.toggleWatch(deploy.id) }
@@ -485,11 +556,7 @@ struct DeployRow: View {
         }
     }
 
-    private func open(_ url: URL?) {
-        guard url != nil else { return }
-        Analytics.shared.capture(.deploymentOpened)
-        openAndClose(url)
-    }
+    private func open(_ url: URL?) { openDeploy(url) }
 
     /// "· Team · built in 48s", leaving out whatever is the same on every row.
     private var metaTail: String? {
