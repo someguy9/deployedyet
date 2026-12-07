@@ -232,7 +232,7 @@ struct DeployFilter {
         guard provider == nil || provider == deploy.provider,
               state == nil || state == deploy.state else { return false }
         let fields = [deploy.projectName, deploy.team, deploy.accountLabel, deploy.branch ?? "",
-                      deploy.commit ?? "", deploy.message ?? "", deploy.provider.name, deploy.provider.rawValue]
+                      deploy.commit ?? "", deploy.message ?? "", deploy.failureDetail ?? "", deploy.provider.name, deploy.provider.rawValue]
             + (deploy.workflows ?? []).map(\.name)
         return query.split(whereSeparator: \.isWhitespace).allSatisfy { term in
             fields.contains { $0.localizedCaseInsensitiveContains(String(term)) }

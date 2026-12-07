@@ -14,4 +14,6 @@ How to build one. `app/Tests/appearance-idle-proof.py` is a counter example; `ap
 5. Don't call `UNUserNotificationCenter.current()` from a harness: an unbundled binary has no bundle and it crashes. Inject what the view would read instead (see `NotifySection.readStatus`).
 6. The harness window is never key, so toggles and buttons draw in their inactive (grey) style. That's the capture, not the view.
 
-What this can't show: hover tooltips, VoiceOver and real clicks. Say so in the PR instead of claiming them.
+Driving keys: `app/Tests/menu-keyboard-proof.py` hosts the menu in an `NSPanel` and posts `NSEvent.keyEvent(...)` with `NSApp.postEvent`, which local monitors see; `NSApp.sendEvent` skips them. Local monitors run in no fixed order, so a second monitor can't tell whether the first consumed a key: wrap the registration call instead. Calling `app.activate(ignoringOtherApps:)` before `makeKeyAndOrderFront` usually makes the panel key, so posted characters reach a focused text field; when it doesn't, insert text through the field editor.
+
+What this can't show: hover tooltips, VoiceOver and real clicks. SwiftUI builds no accessibility tree in the harness (no assistive client), so accessibility traits can't be read there either. Say so in the PR instead of claiming them.
