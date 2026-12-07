@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drive the real menu (MenuView + DeployRow) with synthesized key events and check keyboard navigation.
 
-Hosts the production views in an NSPanel (the menu's key monitor only acts on panels), posts keyDown events
+Hosts the production views in an NSPanel (the menu's key monitor only acts on its own window), posts keyDown events
 through NSApp.postEvent so local monitors see them, and checks what the stubbed opener received.
 The menu's monitor registration is routed through a wrapper that records which keys its handler passed on
 (local monitors run in no fixed order, so a second monitor can't tell).
@@ -32,8 +32,9 @@ def block(source, start):
 
 menu_source = (root / 'MenuView.swift').read_text()
 starts = ['struct MenuView', 'struct StatusIcon', 'struct StatusBadge', 'struct DeployRow', 'extension Date {']
-if '@MainActor func openDeploy' in menu_source:
-    starts.append('@MainActor func openDeploy')
+for optional in ['@MainActor func openDeploy', 'struct WindowReader']:
+    if optional in menu_source:
+        starts.append(optional)
 menu = '\n\n'.join(block(menu_source, s) for s in starts)
 # Only the registration call changes; the handler is the production one.
 menu = menu.replace('NSEvent.addLocalMonitorForEvents(', 'HarnessMonitor.add(')
@@ -149,9 +150,9 @@ MainActor.assumeIsolated {
     let panel = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 380, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
     panel.contentView = host
 
-    @MainActor func key(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags = []) async {
+    @MainActor func key(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags = [], in window: NSWindow? = nil) async {
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
-                                     windowNumber: panel.windowNumber, context: nil, characters: chars,
+                                     windowNumber: (window ?? panel).windowNumber, context: nil, characters: chars,
                                      charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
         passed = [code]
         app.postEvent(event, atStart: false)
@@ -225,6 +226,14 @@ MainActor.assumeIsolated {
         check(passed == [125], "⌘↓ is left alone")
         await key(53, "\u{1b}")
         check(passed == [53], "Escape is left alone")
+        // Open panels and alert sheets are NSPanels too: keys there must not drive the menu.
+        let other = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        other.orderFront(nil)
+        await key(125, "\u{F701}", in: other)
+        check(passed == [125], "↓ in another panel is left alone")
+        await key(36, "\r", in: other)
+        check(passed == [36] && opened.last == github.siteURL, "Return in another panel opens nothing")
+        other.orderOut(nil)
 
         let selectedLight = await capture("selected", dark: false)
         _ = await capture("selected", dark: true)

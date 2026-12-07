@@ -10,6 +10,8 @@ struct MenuView: View {
     /// Keyboard selection, by deploy id: ↑/↓ move it, Return opens it.
     @State private var selectedID: String?
     @State private var keyMonitor: Any?
+    /// The panel this menu is drawn in. Open panels and alert sheets are NSPanels too, so the key monitor checks identity.
+    @State private var menuWindow: NSWindow?
 
     private var displayedRows: [Deploy] { showRecentHistory ? store.recentFetchedRows : store.rows }
     private var matchingRows: [Deploy] { displayedRows.filter(filter.matches) }
@@ -136,6 +138,7 @@ struct MenuView: View {
             .padding(.vertical, 10)
         }
         .frame(width: 380)
+        .background(WindowReader { menuWindow = $0 })
         .onChange(of: orderedRows.map(\.id)) { old, new in
             // A filter or refresh dropped the selected row: keep the same position, or clear when nothing is left.
             guard let id = selectedID, !new.contains(id) else { return }
@@ -146,8 +149,8 @@ struct MenuView: View {
         .onAppear {
             guard keyMonitor == nil else { return }
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                // Only the MenuBarExtra panel; Settings is a plain window.
-                guard event.window is NSPanel else { return event }
+                // Only this menu's panel: not Settings, the folder picker or an alert.
+                guard let window = event.window, window === menuWindow else { return event }
                 return handleKey(event) ? nil : event
             }
         }
@@ -321,6 +324,27 @@ struct MenuView: View {
     private func showSettings() {
         closeMenu()
         SettingsWindow.show(store)
+    }
+}
+
+/// Reports the window hosting this view.
+struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView { ReaderView(onWindow: onWindow) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ReaderView: NSView {
+        let onWindow: (NSWindow?) -> Void
+        init(onWindow: @escaping (NSWindow?) -> Void) {
+            self.onWindow = onWindow
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() {
+            let window = window
+            DispatchQueue.main.async { self.onWindow(window) }
+        }
     }
 }
 
