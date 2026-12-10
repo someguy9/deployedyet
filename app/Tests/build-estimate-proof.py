@@ -99,6 +99,11 @@ final class FixtureStore {
         let queued = deploy("q", .building, minutesAgo: 5, startedAgo: 20, duration: nil)
         check(BuildEstimate.phase(queued, typical: 60, at: now) == .left(40), "elapsed uses startedAt, not createdAt")
         check(BuildEstimate.phase(queued, typical: nil, at: now) == nil, "no estimate: no phase")
+        // Still queued or setting up (no real build start yet): no estimate, rather than counting queue time down.
+        let waiting = Deploy(id: "w", provider: .cloudflare, projectID: "p", projectName: "p", accountLabel: "fixture", team: "team",
+                             state: .building, isProduction: true, branch: nil, message: nil, createdAt: now.addingTimeInterval(-300),
+                             startedAt: nil, duration: nil, url: nil, siteURL: nil, projectURL: nil)
+        check(BuildEstimate.phase(waiting, typical: 60, at: now) == nil, "no build start yet: no phase")
         check(BuildEstimate.phase(deploy("r"), typical: 60, at: now) == nil, "only building deploys get a phase")
 
         // Text in each state.

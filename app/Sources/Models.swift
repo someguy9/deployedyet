@@ -193,8 +193,9 @@ struct Deploy: Identifiable, Hashable, Codable {
     let branch: String?
     let message: String?
     let createdAt: Date
-    /// When the build started, for the live "building 1:23" timer.
-    let startedAt: Date
+    /// When the build itself started (the start `duration` counts from), for the time-left estimate.
+    /// nil while it's still queued or setting up, so queue time never eats into the estimate.
+    let startedAt: Date?
     /// Build duration once finished.
     let duration: TimeInterval?
     /// Deploy page on the provider dashboard.
@@ -257,8 +258,8 @@ enum BuildEstimate {
     /// Where a building deploy is against its usual time. Elapsed counts from `startedAt`, the same start each
     /// provider's `duration` uses, not `createdAt` (the visible timer, which includes time in the queue).
     static func phase(_ deploy: Deploy, typical: TimeInterval?, at now: Date) -> Phase? {
-        guard deploy.state == .building, let typical else { return nil }
-        let elapsed = max(0, now.timeIntervalSince(deploy.startedAt))
+        guard deploy.state == .building, let typical, let started = deploy.startedAt else { return nil }
+        let elapsed = max(0, now.timeIntervalSince(started))
         let left = typical - elapsed
         if left >= 10 { return .left(left) }
         let over = -left

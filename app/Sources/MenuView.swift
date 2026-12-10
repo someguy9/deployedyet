@@ -486,7 +486,7 @@ struct DeployRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(deploy.projectName).fontWeight(.medium).lineLimit(1) // a long name truncates; the timer stays whole
                     if !deploy.isProduction {
-                        Text("preview").font(.caption).foregroundStyle(.secondary)
+                        Text("preview").font(.caption).foregroundStyle(.secondary).fixedSize()
                     }
                     if store.isAcknowledged(deploy) {
                         Text("acknowledged").font(.caption).foregroundStyle(.secondary)

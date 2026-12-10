@@ -109,7 +109,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "How does it know how long a build has left?",
-    a: "It looks at that project’s last 10 finished builds and takes the middle time. Once a project has three, a building row shows something like “~40s left”. If a build runs well past its usual time, the row says “usually 2m” instead of counting down. Build times stay on your Mac.",
+    a: "It looks at that project’s last 10 successful builds and takes the middle time. Once a project has three, a building row shows something like “~40s left”. If a build runs well past its usual time, the row says “usually 2m” instead of counting down. Build times stay on your Mac.",
   },
   {
     q: "I hid the icon. How do I get back to Settings?",
