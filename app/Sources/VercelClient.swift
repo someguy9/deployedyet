@@ -154,7 +154,7 @@ private struct VDeployment: Decodable {
             branch: meta?.githubCommitRef ?? meta?.gitlabCommitRef ?? meta?.bitbucketCommitRef,
             message: meta?.githubCommitMessage ?? meta?.gitlabCommitMessage ?? meta?.bitbucketCommitMessage,
             createdAt: Date(timeIntervalSince1970: createdAt / 1000),
-            startedAt: Date(timeIntervalSince1970: (buildingAt ?? createdAt) / 1000),
+            startedAt: buildingAt.map { Date(timeIntervalSince1970: $0 / 1000) }, // nil while QUEUED
             duration: state != .ready ? nil : readyAt.map { ($0 - (buildingAt ?? createdAt)) / 1000 }.flatMap { $0 > 0 ? $0 : nil },
             url: URL(string: "https://vercel.com/\(team.slug)/\(project.name)/\(slug)"),
             siteURL: url.flatMap { URL(string: "https://\($0)") },

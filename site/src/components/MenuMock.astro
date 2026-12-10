@@ -11,7 +11,7 @@ const logos = { vercel, cloudflare, githubactions };
 const tints = { vercel: "currentColor", cloudflare: "#F38020", githubactions: "#2088FF" }; // ProviderLogo.swift tints
 const sections = [
   { title: "In progress", rows: [
-    { provider: "vercel", name: "rightblogger", message: "Improve keyword research results", branch: "main", sha: "1ab238f", built: "", when: "building 2:24", building: true },
+    { provider: "vercel", name: "rightblogger", message: "Improve keyword research results", branch: "main", sha: "1ab238f", built: "", when: "building 2:24", estimate: "~1m left", building: true },
   ] },
   { title: "Today", rows: [
     { provider: "vercel", name: "rightblogger", message: "Add bulk keyword research to the dashboard", branch: "main", sha: "cc11643", built: "3m 17s", when: "1m ago" },
@@ -44,7 +44,7 @@ const { label } = Astro.props;
     <div class="head">
       <span class="badge">?</span>
       <div>
-        <p class="headline">Not yet. 1 building.</p>
+        <p class="headline">Not yet. 1 building, about 1m left.</p>
         <p class="caption">{projects} projects · {providers} providers</p>
       </div>
     </div>
@@ -72,7 +72,7 @@ const { label } = Astro.props;
             <div class="row">
               <span class="mark">{'building' in r ? <span class="spinner"></span> : 'acknowledged' in r ? <svg viewBox="0 0 16 16" fill="currentColor" aria-label="Failed"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm-.75 3h1.5v5h-1.5Zm0 6.5h1.5V12h-1.5Z"/></svg> : <span class="dot"></span>}</span>
               <div class="text">
-                <p class="line"><span><span class="name">{r.name}</span>{'acknowledged' in r && <span class="acknowledged"> acknowledged</span>}</span><span class:list={["when", { building: 'building' in r }]}>{r.when}</span></p>
+                <p class="line"><span><span class="name">{r.name}</span>{'acknowledged' in r && <span class="acknowledged"> acknowledged</span>}</span><span class:list={["when", { building: 'building' in r }]}>{r.when}{'estimate' in r && <span class="estimate"> · {r.estimate}</span>}</span></p>
                 <p class="caption clip">{r.message}</p>
                 {'failureDetail' in r && <p class="failure-detail">{r.failureDetail}</p>}
                 <p class="meta">
@@ -204,11 +204,13 @@ const { label } = Astro.props;
   .workflow { display: flex; align-items: center; gap: calc(6 * var(--pt)); }
   .workflow-status { margin-left: auto; color: var(--color-mac-label-2); }
   .line { display: flex; align-items: baseline; justify-content: space-between; gap: calc(8 * var(--pt)); }
+  .line > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* a long name truncates; the timer stays whole */
   .name { font-weight: 500; }
   .acknowledged, .mark svg { color: var(--color-mac-label-2); }
   .acknowledged { font-size: calc(10.5 * var(--pt)); }
-  .when { font-size: calc(10.5 * var(--pt)); color: var(--color-mac-label-2); font-variant-numeric: tabular-nums; }
+  .when { flex-shrink: 0; white-space: nowrap; font-size: calc(10.5 * var(--pt)); color: var(--color-mac-label-2); font-variant-numeric: tabular-nums; }
   .when.building { color: #ff9500; }
+  .when .estimate { color: var(--color-mac-label-2); }
   .failure-detail { margin-top: calc(2 * var(--pt)); font-size: calc(10.5 * var(--pt)); color: var(--color-mac-label-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .meta { display: flex; align-items: center; gap: calc(4 * var(--pt)); margin-top: calc(2 * var(--pt)); font-size: calc(10 * var(--pt)); color: var(--color-mac-label-3); white-space: nowrap; }

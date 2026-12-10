@@ -171,7 +171,7 @@ private struct Script: Decodable {
             branch: meta?.branch,
             message: meta?.commit_message,
             createdAt: created,
-            startedAt: started,
+            startedAt: date(build.running_on), // nil while queued or initializing
             duration: state == .ready ? stopped.map { $0.timeIntervalSince(started) }.flatMap { $0 > 0 ? $0 : nil } : nil,
             url: URL(string: "https://dash.cloudflare.com/\(cf.id)/workers/services/view/\(id)/production/builds/\(uuid)"),
             siteURL: site,
@@ -267,7 +267,8 @@ private struct PagesDeploy: Decodable {
         default: .building
         }
         let created = date(created_on) ?? .distantPast
-        let started = stages?.first { $0.name == "build" }.flatMap { date($0.started_on) } ?? created
+        let buildStart = stages?.first { $0.name == "build" }.flatMap { date($0.started_on) } // nil through queued, initialize, clone_repo
+        let started = buildStart ?? created
         let ended = state == .ready ? date(latest_stage?.ended_on) : nil
         return Deploy(
             id: id,
@@ -281,7 +282,7 @@ private struct PagesDeploy: Decodable {
             branch: deployment_trigger?.metadata?.branch,
             message: deployment_trigger?.metadata?.commit_message,
             createdAt: created,
-            startedAt: started,
+            startedAt: buildStart,
             duration: ended.map { $0.timeIntervalSince(started) }.flatMap { $0 > 0 ? $0 : nil },
             url: URL(string: "https://dash.cloudflare.com/\(cf.id)/pages/view/\(project.name)/\(id)"),
             siteURL: url.flatMap(URL.init(string:)),

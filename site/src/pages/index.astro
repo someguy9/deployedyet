@@ -22,7 +22,7 @@ const tour = [
   { head: "Find a deployment fast", body: "Search and filter current rows, failure details included, or show recent fetched history for older deployments. Use ↑ and ↓ to pick a row and Return to open it, without leaving the search field. History is limited to provider results; monitoring status shows each account’s last full check, errors and retry countdown." },
   { head: "Keep large accounts manageable", body: "Collapse project groups in Settings, or collapse and expand them all at once. Search reveals matching projects without losing your saved layout." },
   { head: "Replace a token in place", body: "Validate a replacement in Settings without removing your account or losing your project picks." },
-  { head: "Each row shows where it came from", body: "You get the branch, the short commit and how long it took to build, led by the provider’s logo when you track more than one." },
+  { head: "Each row shows where it came from", body: "You get the branch, the short commit and how long it took to build, led by the provider’s logo when you track more than one. A building row shows about how long is left, based on that project’s recent builds." },
   { head: "Find the workflow that needs you", body: "Expand a GitHub deployment to see each fetched workflow run, with in-progress and failed runs first. See retry attempts and open the exact run on GitHub for its jobs and logs." },
   { head: "Click a row to open the deploy", body: "Or select it with the arrow keys and press Return. Option-Return opens the site. Right-click it to open the site or copy its URL. You can also stop tracking its previews from there." },
 ];
@@ -94,7 +94,7 @@ const clone = "git clone https://github.com/someguy9/deployedyet && deployedyet/
     <section id="tour" class="wrap py-16 md:py-24" aria-labelledby="tour-title">
       <div class="grid items-center gap-10 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:gap-16">
         <div class="lit-menu relative mx-auto w-full max-w-[380px]">
-          <MenuMock label="The Deployed Yet? menu, open under its question mark in the Mac menu bar: “Not yet. 1 building.” above search and filters, with an older rightblogger build in progress and its newer ready deploy under Today, followed by other deployments." />
+          <MenuMock label="The Deployed Yet? menu, open under its question mark in the Mac menu bar: “Not yet. 1 building, about 1m left.” above search and filters, with an older rightblogger build in progress, about a minute left, and its newer ready deploy under Today, followed by other deployments." />
         </div>
         <div>
           <h2 id="tour-title" class="title max-w-md">The whole app fits in one menu.</h2>

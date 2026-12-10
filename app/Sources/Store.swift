@@ -19,9 +19,17 @@ final class Store {
     var selected: Set<String> {
         didSet {
             save(selected, "selected")
+            // Untracked (from the menu or Settings): forget its build times too.
+            if buildSamples.keys.contains(where: { !selected.contains($0) }) {
+                buildSamples = buildSamples.filter { selected.contains($0.key) }
+            }
             updateWobble()
         }
     }
+    /// Recent finished build times per picked project, for the "~40s left" estimate. Learned across polls because
+    /// Cloudflare only returns a project's latest build. Stays on this Mac, like the rest of UserDefaults.
+    // ponytail: production and preview builds share one list; split by isProduction if previews build very differently.
+    private var buildSamples: [String: [BuildEstimate.Sample]] { didSet { save(buildSamples, "buildSamples") } }
     /// Projects that ignore previews even when `trackPreviews` is on.
     /// Every project id the app has seen, so a new one can be picked on arrival and an unticked one stays unticked.
     /// nil until the first full refresh after an upgrade, which records what's there without picking any of it.
@@ -112,6 +120,7 @@ final class Store {
         acknowledgedFailures = Self.load("acknowledgedFailures") ?? []
         accounts = Self.load("accounts") ?? []
         selected = Self.load("selected") ?? []
+        buildSamples = Self.load("buildSamples") ?? [:]
         known = Self.load("knownProjects")
         productionOnly = Self.load("productionOnly") ?? []
         trackPreviews = UserDefaults.standard.object(forKey: "trackPreviews") as? Bool ?? true
@@ -230,7 +239,9 @@ final class Store {
     var overall: DeployState? { rows.map { $0.state == .failed && !needsFailureAttention($0) ? .canceled : $0.state }.max() }
 
     /// The app's name is a question. This is the answer.
-    var headline: String {
+    var headline: String { headline(at: .now) }
+
+    func headline(at now: Date) -> String {
         let rows = rows
         let failed = rows.filter(needsFailureAttention)
         let building = rows.filter { $0.state == .building }
@@ -238,8 +249,26 @@ final class Store {
             return failed.count == 1 ? "Nope. \(first.projectName) failed." : "Nope. \(failed.count) failed."
         }
         if monitoringDegraded { return "Monitoring needs attention." }
+        if building.count == 1, let phase = BuildEstimate.phase(building[0], typical: typicalBuildTime(building[0].projectID), at: now) {
+            return "Not yet. 1 building, \(BuildEstimate.headlineText(phase))."
+        }
         if !building.isEmpty { return "Not yet. \(building.count) building." }
         return rows.isEmpty ? "Nothing picked." : "Yep. All deployed."
+    }
+
+    /// The project's usual build time, once it has 3 finished builds (see BuildEstimate).
+    func typicalBuildTime(_ projectID: String) -> TimeInterval? {
+        BuildEstimate.typical(buildSamples[projectID] ?? [])
+    }
+
+    /// Remembers this poll's finished build times for picked projects.
+    private func learnBuildTimes() {
+        var samples = buildSamples
+        for project in projects where selected.contains(project.id) {
+            let merged = BuildEstimate.merge(samples[project.id] ?? [], project.latest)
+            samples[project.id] = merged.isEmpty ? nil : merged
+        }
+        if samples != buildSamples { buildSamples = samples }
     }
 
     /// Full = every team of every account: at launch, when Settings opens, every 10 minutes, and after any failure.
@@ -387,6 +416,7 @@ final class Store {
         if full && !anyThrew { lastFull = .now } // after a failure, retry everything next tick
         if full && !anyThrew && known == nil { known = Set(projects.map(\.id)) } // first run of auto-pick: picks nothing
         if !quick { lastPicked = .now }
+        learnBuildTimes()
         Self.writeCache(projects, successfulChecks: lastSuccessfulChecks)
         notifyFinished()
         updateWobble()
@@ -508,6 +538,8 @@ final class Store {
         accounts.removeAll { $0.id == account.id }
         acknowledgedFailures = acknowledgedFailures.filter { $0.accountID != account.id }
         // Picks stay: another token may see the same team. Unfetched ids are ignored by `rows`.
+        let gone = Set(projects.filter { $0.accountID == account.id }.map(\.id))
+        buildSamples = buildSamples.filter { !gone.contains($0.key) } // their ids name repos and Workers
         projects.removeAll { $0.accountID == account.id }
         Self.writeCache(projects, successfulChecks: lastSuccessfulChecks) // its names and commits leave the disk now, not at the next poll
         errors[account.id] = nil

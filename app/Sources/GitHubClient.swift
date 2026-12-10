@@ -172,7 +172,8 @@ private struct Run: Decodable {
             : states.contains(.ready) ? .ready : .canceled
         let first = runs.min { $0.created < $1.created }!
         let createdAt = state == .failed ? (runs.filter { $0.state == .failed }.map(\.created).max() ?? first.created) : first.created
-        let startedAt = runs.compactMap(\.started).min() ?? createdAt
+        let firstStart = runs.compactMap(\.started).min()
+        let startedAt = firstStart ?? createdAt
         let ended = state == .ready ? runs.compactMap { $0.updated_at.flatMap { try? Date($0, strategy: .iso8601) } }.max() : nil
         let defaultBranch = repo.default_branch ?? "main"
         // PR runs build the PR's code even when its branch is called main (forks), so they're previews.
@@ -191,7 +192,7 @@ private struct Run: Decodable {
             branch: first.head_branch,
             message: [label, commit].compactMap { $0 }.joined(separator: ": "),
             createdAt: createdAt,
-            startedAt: startedAt,
+            startedAt: firstStart,
             duration: ended.map { $0.timeIntervalSince(startedAt) }.flatMap { $0 > 0 ? $0 : nil },
             url: runs.count == 1 ? first.html_url.flatMap(URL.init(string:))
                 : URL(string: "https://github.com/\(repo.full_name)/commit/\(sha)/checks"),

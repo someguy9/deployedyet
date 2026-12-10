@@ -54,7 +54,7 @@ export const features: Feature[] = [
   {
     tag: "Details",
     title: "Keep an eye on one build",
-    body: "Building rows show a live timer. Click the bell on one and you’ll get a notification when it’s done, even if you’ve turned the others off.",
+    body: "Building rows show a live timer and, once a project has a few builds behind it, about how long is left. Click the bell on one and you’ll get a notification when it’s done, even if you’ve turned the others off.",
   },
   {
     tag: "Focus",
@@ -108,6 +108,10 @@ export const faqs: { q: string; a: string }[] = [
     a: "When you run wrangler deploy yourself, there’s no build for Cloudflare to report, so the app only sees when it went live. Those Workers say “just shipped” for the first two minutes instead. Workers that build from git (Workers Builds) do show “building”, as long as your token has Read access to Workers Builds Configuration.",
   },
   {
+    q: "How does it know how long a build has left?",
+    a: "It looks at that project’s last 10 successful builds and takes the middle time. Once a project has three, a building row shows something like “~40s left”. If a build runs well past its usual time, the row says “usually 2m” instead of counting down. Build times stay on your Mac.",
+  },
+  {
     q: "I hid the icon. How do I get back to Settings?",
     a: "Open Deployed Yet? again from Spotlight or Finder and Settings pops up.",
   },
@@ -139,7 +143,7 @@ export const providerPages: ProviderPage[] = [
     h1: "Vercel deploy status, right in your Mac menu bar.",
     intro: "Push, then go back to work. The icon shows a ? while Vercel builds, a ✓ when the deploy is live and a ! when it fails. No dashboard tab to keep refreshing.",
     points: [
-      { head: "Production and preview deploys", body: "Every project you pick, with the branch, the short commit, how long it took to build and when it shipped. Building rows show a live timer." },
+      { head: "Production and preview deploys", body: "Every project you pick, with the branch, the short commit, how long it took to build and when it shipped. Building rows show a live timer and about how long is left." },
       { head: "All your teams in one list", body: "Add a token for each Vercel team and their projects end up in the same menu, newest and broken first." },
       { head: "Failures you can act on", body: "When Vercel reports why a build or domain assignment failed, the message or code shows in the row. Click it to open that deployment on Vercel." },
       { head: "A notification when it matters", body: "You get one when a deploy fails and when a production deploy goes live. Click the bell on a building row to hear about just that one." },
