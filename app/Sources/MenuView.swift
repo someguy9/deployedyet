@@ -306,7 +306,10 @@ struct MenuView: View {
         HStack(spacing: 12) {
             StatusBadge(state: store.monitoringDegraded ? .failed : store.overall)
             VStack(alignment: .leading, spacing: 2) {
-                Text(store.headline).font(.headline)
+                // Ticks so a single build's "about 40s left" counts down.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(store.headline(at: context.date)).font(.headline)
+                }
                 Text(summary).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -481,7 +484,7 @@ struct DeployRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(deploy.projectName).fontWeight(.medium)
+                    Text(deploy.projectName).fontWeight(.medium).lineLimit(1) // a long name truncates; the timer stays whole
                     if !deploy.isProduction {
                         Text("preview").font(.caption).foregroundStyle(.secondary)
                     }
@@ -491,10 +494,13 @@ struct DeployRow: View {
                     Spacer()
                     if deploy.state == .building {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text("building \(Duration.seconds(max(0, context.date.timeIntervalSince(deploy.createdAt))).formatted(.time(pattern: .minuteSecond)))")
-                                .font(.caption)
+                            let timer = Text("building \(Duration.seconds(max(0, context.date.timeIntervalSince(deploy.createdAt))).formatted(.time(pattern: .minuteSecond)))")
                                 .foregroundStyle(DeployState.building.color)
+                            let estimate = BuildEstimate.phase(deploy, typical: store.typicalBuildTime(deploy.projectID), at: context.date)
+                            (estimate.map { timer + Text(" · \(BuildEstimate.rowText($0))").foregroundStyle(.secondary) } ?? timer)
+                                .font(.caption)
                                 .monospacedDigit()
+                                .fixedSize()
                         }
                     } else {
                         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -614,7 +620,9 @@ struct DeployRow: View {
 
     private var accessibilitySummary: String {
         let when = deploy.createdAt.formatted(.relative(presentation: .named))
-        return [deploy.projectName, deploy.isProduction ? nil : "preview", deploy.state.label, store.isAcknowledged(deploy) ? "acknowledged" : nil, when,
+        // ponytail: worked out when the row redraws, not every second like the visible text.
+        let estimate = BuildEstimate.phase(deploy, typical: store.typicalBuildTime(deploy.projectID), at: .now).map(BuildEstimate.spoken)
+        return [deploy.projectName, deploy.isProduction ? nil : "preview", deploy.state.label, estimate, store.isAcknowledged(deploy) ? "acknowledged" : nil, when,
                 deploy.message?.components(separatedBy: .newlines).first, visibleFailureDetail, deploy.branch.map { "branch \($0)" }, deploy.team]
             .compactMap { $0 }.joined(separator: ", ")
     }

@@ -41,7 +41,7 @@ var fixtureResult = Result(projects: [], unreachable: [], rateLimited: false)
     func autoPick(_ projects: [Project], account: Account, client: Client, version: Int) async -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) { (projects, [], false) }
     static func unreachableMessage(_ teams: [TeamRef]) -> String? { teams.isEmpty ? nil : "Unreachable" }
     static func writeCache(_ projects: [Project], successfulChecks: [UUID: Date]) {}
-    func notifyFinished() {}; func updateWobble() {}
+    func notifyFinished() {}; func updateWobble() {}; func learnBuildTimes() {}
     REFRESH
 }
 @main struct Proof {

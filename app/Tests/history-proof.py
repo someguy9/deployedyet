@@ -23,7 +23,7 @@ def extract(start, text=source):
 methods = '\n'.join(extract(name) for name in [
     'var rows: [Deploy]', 'var recentFetchedRows: [Deploy]',
     'func needsFailureAttention(', 'private func tracked(',
-    'var overall: DeployState?', 'var headline: String',
+    'var overall: DeployState?', 'var headline: String', 'func headline(at now: Date)', 'func typicalBuildTime(',
 ])
 fixture = r'''
 import SwiftUI
@@ -34,6 +34,7 @@ final class FixtureStore {
     var productionOnly: Set<String> = []
     var trackPreviews = true
     var monitoringDegraded = false
+    var buildSamples: [String: [BuildEstimate.Sample]] = [:]
     func isAcknowledged(_ deploy: Deploy) -> Bool { false }
     METHODS
 }

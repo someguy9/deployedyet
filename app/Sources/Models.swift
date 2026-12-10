@@ -214,6 +214,100 @@ struct Deploy: Identifiable, Hashable, Codable {
     var shortCommit: String? { commit.map { String($0.prefix(7)) } }
 }
 
+/// "~40s left" for a building deploy, from that project's own recent build times. Pure, so
+/// app/Tests/build-estimate-proof.py can call it directly.
+enum BuildEstimate {
+    /// One finished build, remembered across polls.
+    struct Sample: Codable, Hashable {
+        let id: String
+        let createdAt: Date
+        let duration: TimeInterval
+    }
+
+    enum Phase: Equatable {
+        case left(TimeInterval)
+        case almostDone
+        /// Well past the usual time: show what's usual, not a countdown that has run out.
+        case overdue(usual: TimeInterval)
+    }
+
+    static let kept = 10
+
+    /// Adds the ready builds in `deploys` to what's remembered, deduped by id, newest 10 kept. Manual deploys have
+    /// no build, and failed or canceled ones say nothing about how long a good build takes.
+    static func merge(_ remembered: [Sample], _ deploys: [Deploy]) -> [Sample] {
+        var byID: [String: Sample] = [:]
+        for sample in remembered where sample.duration > 0 { byID[sample.id] = sample }
+        for deploy in deploys where deploy.state == .ready && !deploy.isManual {
+            guard let duration = deploy.duration, duration > 0 else { continue }
+            byID[deploy.id] = Sample(id: deploy.id, createdAt: deploy.createdAt, duration: duration)
+        }
+        let newest = byID.values.sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id < $1.id }
+        return Array(newest.prefix(kept))
+    }
+
+    /// The median build time, once there are at least 3 builds to go on.
+    static func typical(_ samples: [Sample]) -> TimeInterval? {
+        guard samples.count >= 3 else { return nil }
+        let sorted = samples.map(\.duration).sorted()
+        let mid = sorted.count / 2
+        return sorted.count.isMultiple(of: 2) ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
+    }
+
+    /// Where a building deploy is against its usual time. Elapsed counts from `startedAt`, the same start each
+    /// provider's `duration` uses, not `createdAt` (the visible timer, which includes time in the queue).
+    static func phase(_ deploy: Deploy, typical: TimeInterval?, at now: Date) -> Phase? {
+        guard deploy.state == .building, let typical else { return nil }
+        let elapsed = max(0, now.timeIntervalSince(deploy.startedAt))
+        let left = typical - elapsed
+        if left >= 10 { return .left(left) }
+        let over = -left
+        if over > typical * 0.5 && over >= 30 { return .overdue(usual: typical) }
+        return .almostDone
+    }
+
+    /// The row's text after "building 1:23 · ".
+    static func rowText(_ phase: Phase) -> String {
+        switch phase {
+        case .left(let left): "~\(short(left)) left"
+        case .almostDone: "almost done"
+        case .overdue(let usual): "usually \(short(usual))"
+        }
+    }
+
+    /// The headline's text after "Not yet. 1 building, ".
+    static func headlineText(_ phase: Phase) -> String {
+        switch phase {
+        case .left(let left): "about \(short(left)) left"
+        case .almostDone: "almost done"
+        case .overdue(let usual): "usually takes \(short(usual))"
+        }
+    }
+
+    /// VoiceOver's version of the row text.
+    static func spoken(_ phase: Phase) -> String {
+        switch phase {
+        case .left(let left): "about \(spoken(left)) left"
+        case .almostDone: "almost done"
+        case .overdue(let usual): "taking longer than usual, usually \(spoken(usual))"
+        }
+    }
+
+    /// "40s" in 10s steps under a minute, whole minutes above.
+    private static func short(_ time: TimeInterval) -> String {
+        time < 55 ? "\(tens(time))s" : "\(minutes(time))m"
+    }
+
+    private static func spoken(_ time: TimeInterval) -> String {
+        if time < 55 { return "\(tens(time)) seconds" }
+        let m = minutes(time)
+        return m == 1 ? "1 minute" : "\(m) minutes"
+    }
+
+    private static func tens(_ time: TimeInterval) -> Int { max(10, Int((time / 10).rounded()) * 10) }
+    private static func minutes(_ time: TimeInterval) -> Int { max(1, Int((time / 60).rounded())) }
+}
+
 struct DeployWorkflow: Identifiable, Hashable, Codable {
     let id: Int
     let name: String
