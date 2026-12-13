@@ -123,6 +123,8 @@ enum Glyph {
             let i = frame % wobbleFrames
             let degrees = 14 * sin(2 * .pi * Double(i) / Double(wobbleFrames))
             return render("wobble\(i)\(symbol)\(color)", [Layer(symbol: symbol, degrees: degrees)], tint: tint(.building, color))
+        // Held for approval: the building symbol in amber, standing still, since nothing is happening yet.
+        case .waiting: return render("waiting\(symbol)\(color)", [Layer(symbol: symbol)], tint: tint(.building, color))
         case .failed: return render("failed\(symbol)\(color)", [Layer(symbol: symbol)], tint: tint(.failed, color))
         case .ready, .canceled: return render("ready\(symbol)\(color)\(fresh)", [Layer(symbol: symbol)], tint: tint(.ready, color, fresh: fresh))
         }

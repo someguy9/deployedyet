@@ -58,6 +58,7 @@ import SwiftUI
     var headline = "Failed. 1 deploy failed."
     func headline(at now: Date) -> String { headline }
     func typicalBuildTime(_ projectID: String) -> TimeInterval? { nil }
+    func buildPhase(_ deploy: Deploy, at now: Date) -> BuildEstimate.Phase? { nil }
     var watched: Set<String> = []
     var trackPreviews = false
     var productionOnly: Set<String> = []

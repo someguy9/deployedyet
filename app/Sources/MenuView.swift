@@ -25,7 +25,7 @@ struct MenuView: View {
         let groups = Dictionary(grouping: matchingRows) { d -> String in
             switch d.state {
             case .failed where !showRecentHistory && store.needsFailureAttention(d): "Failed" // older failures sort by date with the rest
-            case .building where !showRecentHistory: "In progress"
+            case .building where !showRecentHistory, .waiting where !showRecentHistory: "In progress"
             default:
                 Calendar.current.isDateInToday(d.createdAt) ? "Today"
                     : Date.now.timeIntervalSince(d.createdAt) < 7 * 86_400 ? "This week" : "Earlier"
@@ -271,7 +271,7 @@ struct MenuView: View {
                 .accessibilityLabel("Filter by provider")
                 Picker("State", selection: $filter.state) {
                     Text("All states").tag(nil as DeployState?)
-                    ForEach([DeployState.failed, .building, .ready, .canceled], id: \.self) { state in
+                    ForEach([DeployState.failed, .building, .waiting, .ready, .canceled], id: \.self) { state in
                         Text(state.label).tag(Optional(state))
                     }
                 }
@@ -325,7 +325,7 @@ struct MenuView: View {
         let projects = Set(rows.map(\.projectID)).count
         var parts = ["\(projects) project\(projects == 1 ? "" : "s")"]
         if providers > 1 { parts.append("\(providers) providers") }
-        if let newest = rows.map(\.createdAt).max(), store.overall != .building {
+        if let newest = rows.map(\.createdAt).max(), store.overall != .building, store.overall != .waiting { // not deployed yet
             parts.append("last deploy \(newest.formatted(.relative(presentation: .named)))")
         }
         return parts.joined(separator: " · ")
@@ -377,6 +377,8 @@ struct StatusIcon: View {
         Group {
             switch state {
             case .building: ProgressView().controlSize(.mini)
+            // Still, not spinning: nothing runs until someone approves or a timer ends.
+            case .waiting: Image(systemName: "pause.circle.fill").foregroundStyle(DeployState.waiting.color)
             case .ready: Circle().fill(.green).frame(width: 7, height: 7)
             case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(stale ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
             case .canceled: Circle().strokeBorder(.secondary, lineWidth: 1.5).frame(width: 7, height: 7)
@@ -396,7 +398,7 @@ struct StatusBadge: View {
     var body: some View {
         let (symbol, color): (String, Color) = switch state {
         case .failed: ("exclamationmark", .red)
-        case .building: ("questionmark", .orange)
+        case .building, .waiting: ("questionmark", .orange)
         case .ready, .canceled: ("checkmark", .green)
         case nil: ("questionmark", .gray)
         }
@@ -492,11 +494,16 @@ struct DeployRow: View {
                         Text("acknowledged").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if deploy.state == .building {
+                    if deploy.state == .building || deploy.state == .waiting {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let timer = Text("building \(Duration.seconds(max(0, context.date.timeIntervalSince(deploy.createdAt))).formatted(.time(pattern: .minuteSecond)))")
-                                .foregroundStyle(DeployState.building.color)
-                            let estimate = BuildEstimate.phase(deploy, typical: store.typicalBuildTime(deploy.projectID), at: context.date)
+                            let elapsed = Duration.seconds(max(0, context.date.timeIntervalSince(deploy.createdAt)))
+                            // An approval can take days: "waiting 15d", not a 21600:00 clock.
+                            let clock = deploy.state == .waiting && elapsed >= .seconds(3600)
+                                ? elapsed.formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
+                                : elapsed.formatted(.time(pattern: .minuteSecond))
+                            let timer = Text("\(deploy.state == .waiting ? "waiting" : "building") \(clock)")
+                                .foregroundStyle(deploy.state.color)
+                            let estimate = store.buildPhase(deploy, at: context.date) // nil while waiting
                             (estimate.map { timer + Text(" · \(BuildEstimate.rowText($0))").foregroundStyle(.secondary) } ?? timer)
                                 .font(.caption)
                                 .monospacedDigit()
@@ -517,7 +524,7 @@ struct DeployRow: View {
                 if let message = deploy.message?.components(separatedBy: .newlines).first, !message.isEmpty {
                     Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                if let detail = visibleFailureDetail {
+                if let detail = visibleDetail {
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 HStack(spacing: 4) {
@@ -542,7 +549,7 @@ struct DeployRow: View {
                 .foregroundStyle(.tertiary)
             }
 
-            if deploy.state == .building {
+            if deploy.state == .building || deploy.state == .waiting {
                 let isWatched = store.watched.contains(deploy.id)
                 Button { store.toggleWatch(deploy.id) } label: {
                     Image(systemName: isWatched ? "bell.fill" : "bell")
@@ -565,7 +572,7 @@ struct DeployRow: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { open(deploy.url) }
         .accessibilityAction(named: store.watched.contains(deploy.id) ? "Stop watching" : "Notify me when it finishes") {
-            if deploy.state == .building { store.toggleWatch(deploy.id) }
+            if deploy.state == .building || deploy.state == .waiting { store.toggleWatch(deploy.id) }
         }
         .accessibilityAction(named: "Open site") { open(deploy.siteURL) }
         .accessibilityAction(named: "Production only") { store.toggleProductionOnly(deploy.projectID) }
@@ -576,7 +583,7 @@ struct DeployRow: View {
                 }
             }
         }
-        .help(visibleFailureDetail.map { "\($0)\n\nOpen this deploy. Right-click for more." } ?? "Open this deploy. Right-click for more.")
+        .help(visibleDetail.map { "\($0)\n\nOpen this deploy. Right-click for more." } ?? "Open this deploy. Right-click for more.")
         .contextMenu {
             Button("Open deploy") { open(deploy.url) }
             Button("Open site") { open(deploy.siteURL) }.disabled(deploy.siteURL == nil)
@@ -616,14 +623,23 @@ struct DeployRow: View {
         return (bare ? "" : "· ") + parts.joined(separator: " · ")
     }
 
-    private var visibleFailureDetail: String? { deploy.state == .failed ? deploy.failureDetail : nil }
+    /// Why it failed, or what it's waiting on.
+    private var visibleDetail: String? {
+        switch deploy.state {
+        case .failed: deploy.failureDetail
+        case .waiting: deploy.waitingDetail
+        default: nil
+        }
+    }
 
     private var accessibilitySummary: String {
         let when = deploy.createdAt.formatted(.relative(presentation: .named))
         // ponytail: worked out when the row redraws, not every second like the visible text.
-        let estimate = BuildEstimate.phase(deploy, typical: store.typicalBuildTime(deploy.projectID), at: .now).map(BuildEstimate.spoken)
-        return [deploy.projectName, deploy.isProduction ? nil : "preview", deploy.state.label, estimate, store.isAcknowledged(deploy) ? "acknowledged" : nil, when,
-                deploy.message?.components(separatedBy: .newlines).first, visibleFailureDetail, deploy.branch.map { "branch \($0)" }, deploy.team]
+        let estimate = store.buildPhase(deploy, at: .now).map(BuildEstimate.spoken)
+        // With no detail to say what it waits on, it's most often a reviewer.
+        let state = deploy.state == .waiting && deploy.waitingDetail == nil ? "Waiting for approval" : deploy.state.label
+        return [deploy.projectName, deploy.isProduction ? nil : "preview", state, estimate, store.isAcknowledged(deploy) ? "acknowledged" : nil, when,
+                deploy.message?.components(separatedBy: .newlines).first, visibleDetail, deploy.branch.map { "branch \($0)" }, deploy.team]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }

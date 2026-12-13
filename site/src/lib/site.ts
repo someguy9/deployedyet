@@ -36,7 +36,7 @@ export const providers: Provider[] = [
     id: "githubactions",
     name: "GitHub Actions",
     tint: "#2088FF",
-    tracks: "Runs are grouped by commit. Expand a row’s workflows to see each fetched run’s status and retry attempt, then open that exact run on GitHub. Cron jobs and bot runs don’t count.",
+    tracks: "Runs are grouped by commit. Expand a row’s workflows to see each fetched run’s status and retry attempt, then open that exact run on GitHub. A run held by an environment (required reviewers or a wait timer) shows as waiting, with what it’s waiting on. Cron jobs and bot runs don’t count.",
     token: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from.",
     tokenUrl: "https://github.com/settings/personal-access-tokens/new",
   },
@@ -97,7 +97,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "When does it send a notification?",
-    a: "When a deploy fails and when a production deploy goes live. You can turn either one off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
+    a: "When a deploy fails, when a production deploy goes live and when a GitHub deploy is waiting on your approval. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
   },
   {
     q: "Can I clear a failure without hiding it?",
@@ -110,6 +110,10 @@ export const faqs: { q: string; a: string }[] = [
   {
     q: "How does it know how long a build has left?",
     a: "It looks at that project’s last 10 successful builds and takes the middle time. Once a project has three, a building row shows something like “~40s left”. If a build runs well past its usual time, the row says “usually 2m” instead of counting down. Build times stay on your Mac.",
+  },
+  {
+    q: "What about deploys waiting for approval?",
+    a: "If a GitHub Actions run is held by an environment rule, like required reviewers or a wait timer, its row says “waiting” with a pause icon and tells you what it’s waiting on. It doesn’t count as building, so the icon stops wobbling and the app goes back to checking once a minute. If you’re someone who can approve it, you get a notification once. Click the bell on it to hear when it finally finishes.",
   },
   {
     q: "I hid the icon. How do I get back to Settings?",
@@ -202,7 +206,7 @@ export const providerPages: ProviderPage[] = [
       { head: "Grouped by commit", body: "Each push is one row. Expand it to see every fetched workflow run, with in-progress and failed runs first." },
       { head: "Retries and exact runs", body: "See each run’s status and retry attempt, then open that exact run on GitHub for its jobs and logs." },
       { head: "No cron noise", body: "Scheduled runs and bot runs don’t count, so the icon only reacts to your pushes." },
-      { head: "Notifications on failure", body: "Get told when a run fails. Click the bell on a running row to hear when just that one finishes." },
+      { head: "Notifications on failure", body: "Get told when a run fails, or when a deploy is waiting on your approval. Click the bell on a running row to hear when just that one finishes." },
       { head: "Read-only token", body: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from. It stays in your Keychain." },
       { head: "Next to Vercel and Cloudflare", body: "Track your other deploys too and they all end up in one menu, sorted with broken and building stuff first." },
     ],
@@ -215,6 +219,7 @@ export const providerPages: ProviderPage[] = [
       { q: "Which permissions does the GitHub token need?", a: "A fine-grained token with Read access to Actions and Metadata, limited to the repos you deploy from." },
       { q: "Does it show scheduled workflows?", a: "No. Cron jobs and bot runs are left out so the icon only reacts to pushes." },
       { q: "Can I see why a workflow failed?", a: "Expand the row to see each workflow run and its retry attempt, then click one to open that exact run on GitHub with its jobs and logs." },
+      { q: "What about environments that need approval?", a: "A run held by required reviewers, a wait timer or another protection rule shows as waiting, with a pause icon and what it’s waiting on. It doesn’t keep the icon wobbling, and if your token’s user can approve it you get a notification." },
       { q: "Does it work with GitHub Enterprise?", a: "It talks to api.github.com, so it works with repos on github.com." },
     ],
   },

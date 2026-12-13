@@ -13,6 +13,7 @@ final class Analytics {
         case trackPreviews = "track_previews"
         case notifyFailed = "notify_failed"
         case notifyReady = "notify_ready"
+        case notifyApproval = "notify_approval"
         case watchPushes = "watch_pushes"
         case animateIcon = "animate_icon"
         case iconOnlyWhenBusy = "icon_only_when_busy"
