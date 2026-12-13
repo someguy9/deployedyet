@@ -179,17 +179,21 @@ final class Store {
     }
 
     /// Each picked project's newest tracked deploy and any older builds or approvals, ordered by severity and date.
-    /// An older run still held for approval drops out once a newer deploy on its branch has finished: GitHub keeps
-    /// it waiting for up to 30 days, but that branch already shipped.
+    /// An older run still held for approval drops out once a newer commit on its branch ran that same workflow to
+    /// success: GitHub keeps it waiting for up to 30 days, but what it waits to deploy already shipped.
     var rows: [Deploy] {
         projects
             .filter { selected.contains($0.id) }
             .flatMap { project in
                 let deploys = tracked(project)
+                // Shipped = a newer deploy on its branch has a ready run of a workflow it waits in. The newer row's own
+                // state isn't enough: it merges the commit's runs, so it can be ready on CI alone or failed on CI.
+                let shipped = { (i: Int, held: Deploy) in
+                    let waiting = Set((held.workflows ?? []).filter { $0.state == .waiting }.map(\.name))
+                    return deploys[..<i].contains { $0.branch == held.branch && ($0.workflows ?? []).contains { $0.state == .ready && waiting.contains($0.name) } }
+                }
                 let older = deploys.enumerated().dropFirst().filter { i, deploy in
-                    deploy.state == .building || deploy.state == .waiting && !deploys[..<i].contains {
-                        $0.branch == deploy.branch && $0.state != .building && $0.state != .waiting
-                    }
+                    deploy.state == .building || deploy.state == .waiting && !shipped(i, deploy)
                 }
                 return Array(deploys.prefix(1)) + older.map(\.element)
             }

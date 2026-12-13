@@ -12,9 +12,9 @@ struct GitHubClient: ProviderClient {
     /// Default branches learned on discovery. Runs don't carry it, and the first refresh of every launch is a full one.
     private static let defaultBranches = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
 
-    /// Last good pending_deployments read per waiting run, keyed by run id, with the run's updated_at at the time.
+    /// Last good pending_deployments read per token and waiting run, with the run's updated_at and when it was read.
     // ponytail: never pruned; it gains one entry per held run, a few a month at most.
-    private static let pendingReads = OSAllocatedUnfairLock<[Int: (updated: String?, pending: Pending?)]>(initialState: [:])
+    private static let pendingReads = OSAllocatedUnfairLock<[String: (updated: String?, readAt: Date, pending: Pending)]>(initialState: [:])
 
     func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) {
         var repos: [Repo]
@@ -48,13 +48,17 @@ struct GitHubClient: ProviderClient {
                         // A run that hasn't changed since the last good read keeps it, so the 5s pass for a build in
                         // the same repo doesn't re-ask every time.
                         for run in r.workflow_runs.filter({ $0.status == "waiting" && $0.isDeploy }).prefix(3) {
-                            if let known = Self.pendingReads.withLock({ $0[run.id] }), known.updated == run.updated_at {
+                            // Per token: "you can approve" depends on whose token asked.
+                            let key = "\(token.hashValue):\(run.id)"
+                            if let known = Self.pendingReads.withLock({ $0[key] }), known.updated == run.updated_at,
+                               Date.now.timeIntervalSince(known.readAt) < 600 { // reviewers can change without touching the run
                                 pending[run.id] = known.pending
                                 continue
                             }
-                            guard let list: [PendingDeployment] = try? await get("/repos/\(repo.full_name)/actions/runs/\(run.id)/pending_deployments", [:]) else { continue }
-                            pending[run.id] = Pending(list)
-                            Self.pendingReads.withLock { $0[run.id] = (run.updated_at, Pending(list)) }
+                            guard let list: [PendingDeployment] = try? await get("/repos/\(repo.full_name)/actions/runs/\(run.id)/pending_deployments", [:]),
+                                  let found = Pending(list) else { continue }
+                            pending[run.id] = found
+                            Self.pendingReads.withLock { $0[key] = (run.updated_at, .now, found) }
                         }
                         return (repo.full_name, r.workflow_runs, pending, nil)
                     } catch {

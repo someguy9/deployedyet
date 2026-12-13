@@ -157,13 +157,14 @@ NOTIFICATION
 
         // MARK: Store: rows, overall, headline
         func d(_ id: String, _ state: DeployState, project: String, minutesAgo: Double, startedAgo: Double? = nil, duration: TimeInterval? = nil,
-               detail: String? = nil, canApprove: Bool? = nil, branch: String = "main") -> Deploy {
+               detail: String? = nil, canApprove: Bool? = nil, branch: String = "main", wf: [(String, DeployState)] = []) -> Deploy {
             var x = Deploy(id: id, provider: .github, projectID: project, projectName: project, accountLabel: "fixture", team: "acme",
                            state: state, isProduction: true, branch: branch, message: nil, createdAt: now.addingTimeInterval(-minutesAgo * 60),
                            startedAt: now.addingTimeInterval(-(startedAgo ?? minutesAgo * 60)), duration: duration,
                            url: URL(string: "https://github.com/acme/\(project)/actions/runs/1"), siteURL: nil, projectURL: nil)
             x.waitingDetail = detail
             x.canApprove = canApprove
+            if !wf.isEmpty { x.workflows = wf.enumerated().map { DeployWorkflow(id: $0.offset, name: $0.element.0, state: $0.element.1, detail: "", attempt: 1, url: nil) } }
             return x
         }
         let store = FixtureStore()
@@ -171,12 +172,21 @@ NOTIFICATION
             store.projects = projects.keys.sorted().map { Project(id: $0, name: $0, accountID: account.id, teamID: "acme/\($0)", team: "acme", latest: projects[$0]!) }
             store.selected = Set(projects.keys)
         }
-        // An old run held for 15 days under a newer deploy on its branch that shipped: that branch is deployed.
-        set(["site": [d("new", .ready, project: "site", minutesAgo: 10), d("held", .waiting, project: "site", minutesAgo: 15 * 1440)]])
+        // An old run held for 15 days under a newer commit on its branch whose Deploy workflow shipped: settled.
+        let heldWF: [(String, DeployState)] = [("CI", .ready), ("Deploy", .waiting)]
+        set(["site": [d("new", .ready, project: "site", minutesAgo: 10, wf: [("CI", .ready), ("Deploy", .ready)]),
+                      d("held", .waiting, project: "site", minutesAgo: 15 * 1440, wf: heldWF)]])
         check(store.rows.map(\.id) == ["new"] && store.overall == .ready && store.headline(at: now) == "Yep. All deployed.",
-              "an older held run drops out once a newer deploy on its branch finished: \(store.rows.map(\.id))")
-        set(["site": [d("new", .failed, project: "site", minutesAgo: 10), d("held", .waiting, project: "site", minutesAgo: 60)]])
-        check(store.rows.map(\.id) == ["new"], "a newer failed deploy on the branch also settles it")
+              "an older held run drops out once a newer commit on its branch ran the same workflow to success: \(store.rows.map(\.id))")
+        set(["site": [d("new", .failed, project: "site", minutesAgo: 10, wf: [("CI", .failed), ("Deploy", .waiting)]),
+                      d("held", .waiting, project: "site", minutesAgo: 60, wf: heldWF)]])
+        check(store.rows.map(\.id) == ["new", "held"], "a newer commit failed on CI with its deploy also held: nothing shipped, kept")
+        set(["site": [d("new", .ready, project: "site", minutesAgo: 10, wf: [("CI", .ready)]),
+                      d("held", .waiting, project: "site", minutesAgo: 60, wf: heldWF)]])
+        check(store.rows.map(\.id) == ["held", "new"], "a newer commit ready on CI only (deploy skipped): kept")
+        set(["site": [d("new", .ready, project: "site", minutesAgo: 10, wf: [("CI", .ready), ("Deploy", .canceled)]),
+                      d("held", .waiting, project: "site", minutesAgo: 60, wf: heldWF)]])
+        check(store.rows.map(\.id) == ["held", "new"], "a newer canceled deploy run: kept")
         // Held on main under a newer preview branch deploy, or under a newer build on main that may be held too: kept.
         set(["site": [d("pr", .ready, project: "site", minutesAgo: 10, branch: "feature"), d("held", .waiting, project: "site", minutesAgo: 15 * 1440)]])
         check(store.rows.map(\.id) == ["held", "pr"], "rows keep an older waiting deploy when only other branches moved on, ranked above ready")
