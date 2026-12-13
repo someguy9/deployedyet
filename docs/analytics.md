@@ -62,7 +62,7 @@ All events include `app_version`, `app_build`, `macos_major_version`, `schema_ve
 | `projects_bulk_selected` | User selects/deselects a group's matching projects (0.1.6+) | `selected`, `filtered`, `project_count_bucket`: same buckets as daily snapshot; also retains `project_tracking_changed` for compatibility |
 | `update_check_requested` | User manually checks for updates (0.1.6+) | None; scheduled checks do not emit it |
 
-Instrumented settings: preview tracking, failed/ready notifications, push watching, icon animation, icon-only-when-busy, per-project production-only, launch-at-login (only after registration succeeds), and automatic updates (0.1.6+, user changes only, not restored startup preferences). Appearance choice values, token errors, notification delivery, automatic provider requests, and git activity are deliberately not captured.
+Instrumented settings: preview tracking, failed/ready/approval notifications (`notify_approval` since 0.1.20), push watching, icon animation, icon-only-when-busy, per-project production-only, launch-at-login (only after registration succeeds), and automatic updates (0.1.6+, user changes only, not restored startup preferences). Appearance choice values, token errors, notification delivery, automatic provider requests, and git activity are deliberately not captured.
 
 Use the new events to evaluate whether large project lists need better navigation, whether bulk selection is useful, and whether update controls are discoverable. All additions originate in explicit user actions and therefore qualify for engaged DAU. They do not add background polling or change opt-out behavior.
 

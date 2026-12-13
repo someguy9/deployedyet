@@ -33,7 +33,7 @@ menu = '\n\n'.join(block(menu_source, s) for s in [
 store_source = (root / 'Store.swift').read_text()
 store_methods = '\n'.join(block(store_source, s) for s in [
     'var rows: [Deploy]', 'var recentFetchedRows: [Deploy]', 'func needsFailureAttention(', 'private func tracked(',
-    'var overall: DeployState?', 'var headline: String', 'func headline(at now: Date)', 'func typicalBuildTime(',
+    'var overall: DeployState?', 'var headline: String', 'func headline(at now: Date)', 'func typicalBuildTime(', 'func buildPhase(',
 ])
 models = (root / 'Models.swift').read_text()
 models = models.replace(block(models, 'func client(token:'), '')
@@ -46,6 +46,7 @@ import SwiftUI
     var projects: [Project] = []
     var selected: Set<String> = []
     var buildSamples: [String: [BuildEstimate.Sample]] = [:]
+    var resumedAt: [String: Date] = [:]
     var monitoringDegraded = false
     var lastSuccessfulChecks: [UUID: Date] = [:]
     var errors: [UUID: String] = [:]

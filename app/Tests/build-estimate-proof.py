@@ -24,7 +24,7 @@ def extract(start, text=source):
 
 methods = '\n'.join(extract(name) for name in [
     'var selected: Set<String>', 'private var buildSamples', 'var rows: [Deploy]', 'func needsFailureAttention(', 'private func tracked(',
-    'var headline: String', 'func headline(at now: Date)', 'func typicalBuildTime(', 'private func learnBuildTimes(',
+    'var headline: String', 'func headline(at now: Date)', 'func typicalBuildTime(', 'func buildPhase(', 'private func learnBuildTimes(',
     'func removeAccount(',
 ]).replace('private ', '') # main reads these from outside
 fixture = r'''
@@ -48,6 +48,8 @@ final class FixtureStore {
     var backoff: [UUID: Date] = [:], fullUnreachable: [UUID: [String]] = [:], accountErrors: [UUID: String] = [:]
     var lastSuccessfulChecks: [UUID: Date] = [:], errors: [UUID: String] = [:]
     var saved: [String] = []
+    var waited: Set<String> = []
+    var resumedAt: [String: Date] = [:]
     func save<T>(_ value: T, _ key: String) { saved.append(key) }
     func isAcknowledged(_ deploy: Deploy) -> Bool { false }
     func updateWobble() {}

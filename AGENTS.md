@@ -22,6 +22,8 @@ No screen access in this session? Render the real view in-process and count re-r
 
 How the "~40s left" build estimate learns and forgets: [docs/build-estimates.md](docs/build-estimates.md).
 
+`DeployState` is cached on disk by raw value: never renumber it. `.waiting` (4, a GitHub run held for approval) sorts between ready and building by severity, never polls at 5s and never wobbles the icon; its rules are checked by `app/Tests/waiting-proof.py`.
+
 ## Releasing
 
 1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `app/Project.swift`. Sparkle compares `CFBundleVersion`, so it must go up every release.

@@ -57,6 +57,10 @@ final class Store {
         UserDefaults.standard.set(notifyReady, forKey: "notifyReady")
         if notifyReady != oldValue { Analytics.shared.capture(.settingChanged(.notifyReady, notifyReady)) }
     } }
+    var notifyApproval: Bool { didSet {
+        UserDefaults.standard.set(notifyApproval, forKey: "notifyApproval")
+        if notifyApproval != oldValue { Analytics.shared.capture(.settingChanged(.notifyApproval, notifyApproval)) }
+    } }
     var watched: Set<String> = []
     private(set) var projects: [Project] = []
     private(set) var errors: [UUID: String] = [:]
@@ -105,6 +109,11 @@ final class Store {
     /// Last known state of every tracked deploy, and which picked projects we've already looked at.
     private var seen: [String: DeployState] = [:]
     private var seenProjects: Set<String> = []
+    /// Deploys seen waiting for approval, and when each went back to building. GitHub keeps a run's first start
+    /// through an approval, so without these a build approved after a day reads as a day into a 2m build, and its
+    /// finish (wait included) would be learned as a build time. In memory only (see docs/build-estimates.md).
+    private var waited: Set<String> = []
+    private(set) var resumedAt: [String: Date] = [:]
     private var lastNotifyPass: Date?
     private(set) var refreshing = false
     private var lastFull: Date?
@@ -126,6 +135,7 @@ final class Store {
         trackPreviews = UserDefaults.standard.object(forKey: "trackPreviews") as? Bool ?? true
         notifyFailed = UserDefaults.standard.object(forKey: "notifyFailed") as? Bool ?? true
         notifyReady = UserDefaults.standard.object(forKey: "notifyReady") as? Bool ?? true
+        notifyApproval = UserDefaults.standard.object(forKey: "notifyApproval") as? Bool ?? true
         // "colorIcon" was the old on/off switch: on meant always; off gets the new default, automatic.
         iconColor = UserDefaults.standard.string(forKey: "iconColor").flatMap(IconColor.init)
             ?? (UserDefaults.standard.bool(forKey: "colorIcon") ? .always : .automatic)
@@ -137,6 +147,7 @@ final class Store {
         if let cache = Self.readCache() { // last-known rows instantly, honest "Updated 2h ago" until the first poll
             projects = cache.projects.filter { p in accounts.contains { $0.id == p.accountID } }
             lastSuccessfulChecks = (cache.successfulChecks ?? [:]).filter { id, _ in accounts.contains { $0.id == id } }
+            waited = Set(projects.flatMap(\.latest).filter { $0.state == .waiting }.map(\.id)) // approved while the app was closed
         }
         let center = UNUserNotificationCenter.current()
         notificationDelegate.acknowledge = { [weak self] in self?.acknowledgeFailure(projectID: $0, deployID: $1) }
@@ -167,16 +178,16 @@ final class Store {
         updatePushWatcher() // property observers don't run in init
     }
 
-    /// Each picked project's newest tracked deploy and any older builds, ordered by severity and date.
+    /// Each picked project's newest tracked deploy and any older builds or approvals, ordered by severity and date.
     var rows: [Deploy] {
         projects
             .filter { selected.contains($0.id) }
             .flatMap { project in
                 let deploys = tracked(project)
-                return Array(deploys.prefix(1)) + deploys.dropFirst().filter { $0.state == .building }
+                return Array(deploys.prefix(1)) + deploys.dropFirst().filter { $0.state == .building || $0.state == .waiting }
             }
             .sorted { a, b in
-                let rank = { (d: Deploy) in self.needsFailureAttention(d) ? 0 : d.state == .building ? 1 : 2 }
+                let rank = { (d: Deploy) in self.needsFailureAttention(d) ? 0 : d.state == .building || d.state == .waiting ? 1 : 2 }
                 return rank(a) != rank(b) ? rank(a) < rank(b) : a.createdAt > b.createdAt
             }
     }
@@ -225,13 +236,14 @@ final class Store {
         return project.latest.filter { previews || $0.isProduction }
     }
 
-    /// Any tracked deploy of a picked project still building, top row or not.
+    /// Any tracked deploy of a picked project still building, top row or not. Not waiting ones: one held for approval
+    /// can sit for days, and polling it every 5s would spend 720 requests an hour on nothing.
     var anyBuilding: Bool {
         projects.contains { selected.contains($0.id) && tracked($0).contains { $0.state == .building } }
     }
 
     var showsIcon: Bool {
-        !iconOnlyWhenBusy || accounts.isEmpty || menuOpen || justLanded || monitoringDegraded || overall == .building || overall == .failed
+        !iconOnlyWhenBusy || accounts.isEmpty || menuOpen || justLanded || monitoringDegraded || overall == .building || overall == .waiting || overall == .failed
     }
 
     /// nil = nothing picked.
@@ -245,14 +257,21 @@ final class Store {
         let rows = rows
         let failed = rows.filter(needsFailureAttention)
         let building = rows.filter { $0.state == .building }
+        let waiting = rows.filter { $0.state == .waiting }
         if let first = failed.first {
             return failed.count == 1 ? "Nope. \(first.projectName) failed." : "Nope. \(failed.count) failed."
         }
         if monitoringDegraded { return "Monitoring needs attention." }
-        if building.count == 1, let phase = BuildEstimate.phase(building[0], typical: typicalBuildTime(building[0].projectID), at: now) {
-            return "Not yet. 1 building, \(BuildEstimate.headlineText(phase))."
+        if !building.isEmpty {
+            if !waiting.isEmpty { return "Not yet. \(building.count) building, \(waiting.count) waiting." }
+            if building.count == 1, let phase = buildPhase(building[0], at: now) {
+                return "Not yet. 1 building, \(BuildEstimate.headlineText(phase))."
+            }
+            return "Not yet. \(building.count) building."
         }
-        if !building.isEmpty { return "Not yet. \(building.count) building." }
+        if let first = waiting.first {
+            return waiting.count == 1 ? "Not yet. \(first.projectName) is waiting to deploy." : "Not yet. \(waiting.count) waiting to deploy."
+        }
         return rows.isEmpty ? "Nothing picked." : "Yep. All deployed."
     }
 
@@ -261,11 +280,34 @@ final class Store {
         BuildEstimate.typical(buildSamples[projectID] ?? [])
     }
 
-    /// Remembers this poll's finished build times for picked projects.
+    /// The "~40s left" for a building deploy, counted from when it resumed if it waited for approval first.
+    func buildPhase(_ deploy: Deploy, at now: Date) -> BuildEstimate.Phase? {
+        BuildEstimate.phase(deploy, typical: typicalBuildTime(deploy.projectID), at: now, resumedAt: resumedAt[deploy.id])
+    }
+
+    /// Notes deploys that wait for approval and when they go back to building. Run before learning build times.
+    private func trackWaits(at now: Date = .now) {
+        let deploys = projects.flatMap(\.latest)
+        for deploy in deploys {
+            if deploy.state == .waiting {
+                waited.insert(deploy.id)
+                resumedAt[deploy.id] = nil // a second environment can pause it again
+            } else if deploy.state == .building, waited.contains(deploy.id), resumedAt[deploy.id] == nil {
+                resumedAt[deploy.id] = now
+            }
+        }
+        // Forget deploys that fell out of view; while one is in view, `waited` keeps its finish out of the samples.
+        let ids = Set(deploys.map(\.id))
+        waited.formIntersection(ids)
+        resumedAt = resumedAt.filter { ids.contains($0.key) }
+    }
+
+    /// Remembers this poll's finished build times for picked projects. A deploy that waited for approval is skipped:
+    /// its duration counts the wait.
     private func learnBuildTimes() {
         var samples = buildSamples
         for project in projects where selected.contains(project.id) {
-            let merged = BuildEstimate.merge(samples[project.id] ?? [], project.latest)
+            let merged = BuildEstimate.merge(samples[project.id] ?? [], project.latest.filter { !waited.contains($0.id) })
             samples[project.id] = merged.isEmpty ? nil : merged
         }
         if samples != buildSamples { buildSamples = samples }
@@ -416,6 +458,7 @@ final class Store {
         if full && !anyThrew { lastFull = .now } // after a failure, retry everything next tick
         if full && !anyThrew && known == nil { known = Set(projects.map(\.id)) } // first run of auto-pick: picks nothing
         if !quick { lastPicked = .now }
+        trackWaits()
         learnBuildTimes()
         Self.writeCache(projects, successfulChecks: lastSuccessfulChecks)
         notifyFinished()
@@ -581,7 +624,8 @@ final class Store {
         let now = overall
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !animateIcon
         // Morph only when a build really landed, not when the building project was untracked or filtered out.
-        if lastOverall == .building, justFinished, now == .ready || now == .failed, let now {
+        // Waiting shows the building symbol too, so one approved and finished between polls morphs the same way.
+        if lastOverall == .building || lastOverall == .waiting, justFinished, now == .ready || now == .failed, let now {
             freshTask?.cancel()
             freshLanding = true
             freshTask = Task { [weak self] in
@@ -628,6 +672,7 @@ final class Store {
 
     /// Watched: always. Failed and production-ready: per the General toggles. Looks at every tracked deploy, not just
     /// each project's top row, so a deploy pushed down by a newer one still reports its finish.
+    /// Waiting for approval isn't a finish: a watch stays on, and a deploy you can approve asks once as it starts waiting.
     private func notifyFinished() {
         var nowSeen: [String: DeployState] = [:]
         var nowProjects: Set<String> = []
@@ -637,19 +682,25 @@ final class Store {
             nowProjects.insert(project.id)
             for deploy in tracked(project) {
                 nowSeen[deploy.id] = deploy.state
+                // Brand new on a project we already knew (built between polls). It also has to be recent: an old
+                // deploy that drops out of a provider's list and comes back (the Worker script row when a preview build
+                // starts, a Pages or Vercel rollback) isn't a finish.
+                // ponytail: 5 min slack covers poll gaps and server clock skew; widen if real finishes get missed.
+                let isNew = seen[deploy.id] == nil && seenProjects.contains(project.id)
+                    && deploy.createdAt > (lastNotifyPass ?? .distantPast).addingTimeInterval(-300)
+                if deploy.state == .waiting {
+                    // Asks once per pause: seen waiting last pass means already asked (or waiting since launch).
+                    if notifyApproval, deploy.canApprove == true, seen[deploy.id] == .building || isNew { post(deploy) }
+                    continue
+                }
                 guard deploy.state != .building else { continue }
                 if deploy.state == .canceled { // ignored, like SCOPE says; just drop any watch
                     watched.remove(deploy.id)
                     continue
                 }
-                // Was building last pass, or is brand new on a project we already knew (built between polls).
-                // Watched deploys were building by definition; survives a forgetSeen() mid-build.
-                // "Brand new" also has to be recent: an old deploy that drops out of a provider's list and comes back
-                // (the Worker script row when a preview build starts, a Pages or Vercel rollback) isn't a finish.
-                // ponytail: 5 min slack covers poll gaps and server clock skew; widen if real finishes get missed.
-                let isNew = seen[deploy.id] == nil && seenProjects.contains(project.id)
-                    && deploy.createdAt > (lastNotifyPass ?? .distantPast).addingTimeInterval(-300)
-                let finished = watched.contains(deploy.id) || seen[deploy.id] == .building || isNew
+                // Was building or waiting last pass, or is brand new. Watched deploys were building by definition;
+                // survives a forgetSeen() mid-build.
+                let finished = watched.contains(deploy.id) || seen[deploy.id] == .building || seen[deploy.id] == .waiting || isNew
                 guard finished else { continue }
                 justFinished = true
                 let wasWatched = watched.remove(deploy.id) != nil
@@ -674,13 +725,14 @@ final class Store {
         let content = UNMutableNotificationContent()
         content.title = deploy.projectName
         // The menu's voice ("Yep. All deployed."): a light touch on good news, the next step on bad news.
-        content.subtitle = deploy.state == .failed ? "Build failed. Click to see why." : "Yep, it's live."
+        content.subtitle = deploy.state == .failed ? "Build failed. Click to see why."
+            : deploy.state == .waiting ? "Waiting for your approval." : "Yep, it's live."
         // Commit subject when there is one; wrangler and manual redeploys have none, so say where it went instead.
         let subject = deploy.message?.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces) ?? ""
         // GitHub runs have no preview/production target, only branches, so name the target for the others alone.
         let target = deploy.provider == .github ? nil : deploy.isProduction ? "production" : "preview"
         let place = [deploy.branch, target].compactMap { $0 }.joined(separator: " · ")
-        content.body = subject.isEmpty ? place : subject
+        content.body = deploy.state == .waiting ? deploy.waitingDetail ?? place : subject.isEmpty ? place : subject
         content.threadIdentifier = deploy.projectID // a busy project's deploys stack together in Notification Center
         content.userInfo = DeployNotification.userInfo(for: deploy)
         if let category = DeployNotification.category(for: deploy) { content.categoryIdentifier = category }

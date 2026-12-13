@@ -139,7 +139,7 @@ enum IconStyle: String, CaseIterable, Identifiable {
         switch state {
         case .failed: return failed
         case .ready, .canceled: return ready
-        case .building, nil: return building
+        case .building, .waiting, nil: return building
         }
     }
 }
@@ -150,11 +150,24 @@ struct Account: Codable, Identifiable, Hashable {
     var provider: Provider
 }
 
-/// Ordered by severity so `max()` gives the menu bar state.
+/// Compared by severity so `max()` gives the menu bar state. Raw values are what the disk cache holds: never renumber.
 enum DeployState: Int, Comparable, Codable {
-    case canceled, ready, building, failed
+    case canceled = 0, ready = 1, building = 2, failed = 3
+    /// Held by a GitHub environment rule (required reviewers, a wait timer). Outranks ready but not an active build,
+    /// so the icon only rocks while something really builds.
+    case waiting = 4
 
-    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    private var severity: Int {
+        switch self {
+        case .canceled: 0
+        case .ready: 1
+        case .waiting: 2
+        case .building: 3
+        case .failed: 4
+        }
+    }
+
+    static func < (a: Self, b: Self) -> Bool { a.severity < b.severity }
 
     var label: String {
         switch self {
@@ -162,6 +175,7 @@ enum DeployState: Int, Comparable, Codable {
         case .ready: "Ready"
         case .building: "Building"
         case .failed: "Failed"
+        case .waiting: "Waiting"
         }
     }
 
@@ -169,7 +183,7 @@ enum DeployState: Int, Comparable, Codable {
         switch self {
         case .canceled: .gray
         case .ready: .green
-        case .building: .orange
+        case .building, .waiting: .orange
         case .failed: .red
         }
     }
@@ -211,6 +225,10 @@ struct Deploy: Identifiable, Hashable, Codable {
     var failureDetail: String?
     var failureSignature: String?
     var workflows: [DeployWorkflow]?
+    /// What a waiting deploy waits on ("Needs approval to deploy to production"), when the provider says. Older caches omit it.
+    var waitingDetail: String?
+    /// The token's user can approve the waiting deploy. nil when unknown.
+    var canApprove: Bool?
 
     var shortCommit: String? { commit.map { String($0.prefix(7)) } }
 }
@@ -257,9 +275,10 @@ enum BuildEstimate {
 
     /// Where a building deploy is against its usual time. Elapsed counts from `startedAt`, the same start each
     /// provider's `duration` uses, not `createdAt` (the visible timer, which includes time in the queue).
-    static func phase(_ deploy: Deploy, typical: TimeInterval?, at now: Date) -> Phase? {
+    /// `resumedAt`: when it went back to building after waiting for approval, which GitHub's start doesn't move for.
+    static func phase(_ deploy: Deploy, typical: TimeInterval?, at now: Date, resumedAt: Date? = nil) -> Phase? {
         guard deploy.state == .building, let typical, let started = deploy.startedAt else { return nil }
-        let elapsed = max(0, now.timeIntervalSince(started))
+        let elapsed = max(0, now.timeIntervalSince(max(started, resumedAt ?? started)))
         let left = typical - elapsed
         if left >= 10 { return .left(left) }
         let over = -left
@@ -327,7 +346,7 @@ struct DeployFilter {
         guard provider == nil || provider == deploy.provider,
               state == nil || state == deploy.state else { return false }
         let fields = [deploy.projectName, deploy.team, deploy.accountLabel, deploy.branch ?? "",
-                      deploy.commit ?? "", deploy.message ?? "", deploy.failureDetail ?? "", deploy.provider.name, deploy.provider.rawValue]
+                      deploy.commit ?? "", deploy.message ?? "", deploy.failureDetail ?? "", deploy.waitingDetail ?? "", deploy.provider.name, deploy.provider.rawValue]
             + (deploy.workflows ?? []).map(\.name)
         return query.split(whereSeparator: \.isWhitespace).allSatisfy { term in
             fields.contains { $0.localizedCaseInsensitiveContains(String(term)) }

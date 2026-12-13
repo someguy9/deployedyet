@@ -35,6 +35,7 @@ import UserNotifications
 @Observable @MainActor final class Store {
     var notifyFailed = true
     var notifyReady = true
+    var notifyApproval = true
 }
 
 /// Settings is 860 wide with a 250 sidebar and a 1pt divider; 569 is the narrowest the window goes.

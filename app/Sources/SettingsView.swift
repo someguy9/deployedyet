@@ -677,7 +677,11 @@ private struct NotifySection: View {
             }
             Toggle("A deploy fails", isOn: $store.notifyFailed)
             Toggle("Production is live", isOn: $store.notifyReady)
-            Text("Click the bell on a building deploy to hear about that one no matter what.")
+            Toggle(isOn: $store.notifyApproval) {
+                Text("A deploy needs my approval")
+                Text("GitHub Actions runs held by an environment you can approve.")
+            }
+            Text("Click the bell on a building or waiting deploy to hear about that one no matter what.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
