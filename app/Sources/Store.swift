@@ -179,12 +179,19 @@ final class Store {
     }
 
     /// Each picked project's newest tracked deploy and any older builds or approvals, ordered by severity and date.
+    /// An older run still held for approval drops out once a newer deploy on its branch has finished: GitHub keeps
+    /// it waiting for up to 30 days, but that branch already shipped.
     var rows: [Deploy] {
         projects
             .filter { selected.contains($0.id) }
             .flatMap { project in
                 let deploys = tracked(project)
-                return Array(deploys.prefix(1)) + deploys.dropFirst().filter { $0.state == .building || $0.state == .waiting }
+                let older = deploys.enumerated().dropFirst().filter { i, deploy in
+                    deploy.state == .building || deploy.state == .waiting && !deploys[..<i].contains {
+                        $0.branch == deploy.branch && $0.state != .building && $0.state != .waiting
+                    }
+                }
+                return Array(deploys.prefix(1)) + older.map(\.element)
             }
             .sorted { a, b in
                 let rank = { (d: Deploy) in self.needsFailureAttention(d) ? 0 : d.state == .building || d.state == .waiting ? 1 : 2 }
@@ -689,8 +696,9 @@ final class Store {
                 let isNew = seen[deploy.id] == nil && seenProjects.contains(project.id)
                     && deploy.createdAt > (lastNotifyPass ?? .distantPast).addingTimeInterval(-300)
                 if deploy.state == .waiting {
-                    // Asks once per pause: seen waiting last pass means already asked (or waiting since launch).
-                    if notifyApproval, deploy.canApprove == true, seen[deploy.id] == .building || isNew { post(deploy) }
+                    // Asks once per pause: seen waiting last pass means already asked (or waiting since launch). Any
+                    // other known state counts as starting to wait, like a re-run of a deploy that shipped.
+                    if notifyApproval, deploy.canApprove == true, seen[deploy.id].map({ $0 != .waiting }) ?? isNew { post(deploy) }
                     continue
                 }
                 guard deploy.state != .building else { continue }

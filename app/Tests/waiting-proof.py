@@ -157,9 +157,9 @@ NOTIFICATION
 
         // MARK: Store: rows, overall, headline
         func d(_ id: String, _ state: DeployState, project: String, minutesAgo: Double, startedAgo: Double? = nil, duration: TimeInterval? = nil,
-               detail: String? = nil, canApprove: Bool? = nil) -> Deploy {
+               detail: String? = nil, canApprove: Bool? = nil, branch: String = "main") -> Deploy {
             var x = Deploy(id: id, provider: .github, projectID: project, projectName: project, accountLabel: "fixture", team: "acme",
-                           state: state, isProduction: true, branch: "main", message: nil, createdAt: now.addingTimeInterval(-minutesAgo * 60),
+                           state: state, isProduction: true, branch: branch, message: nil, createdAt: now.addingTimeInterval(-minutesAgo * 60),
                            startedAt: now.addingTimeInterval(-(startedAgo ?? minutesAgo * 60)), duration: duration,
                            url: URL(string: "https://github.com/acme/\(project)/actions/runs/1"), siteURL: nil, projectURL: nil)
             x.waitingDetail = detail
@@ -171,10 +171,19 @@ NOTIFICATION
             store.projects = projects.keys.sorted().map { Project(id: $0, name: $0, accountID: account.id, teamID: "acme/\($0)", team: "acme", latest: projects[$0]!) }
             store.selected = Set(projects.keys)
         }
-        // An old run held for 15 days under a newer deploy that shipped.
+        // An old run held for 15 days under a newer deploy on its branch that shipped: that branch is deployed.
         set(["site": [d("new", .ready, project: "site", minutesAgo: 10), d("held", .waiting, project: "site", minutesAgo: 15 * 1440)]])
-        check(store.rows.map(\.id) == ["held", "new"], "rows keep an older waiting deploy, ranked above ready")
+        check(store.rows.map(\.id) == ["new"] && store.overall == .ready && store.headline(at: now) == "Yep. All deployed.",
+              "an older held run drops out once a newer deploy on its branch finished: \(store.rows.map(\.id))")
+        set(["site": [d("new", .failed, project: "site", minutesAgo: 10), d("held", .waiting, project: "site", minutesAgo: 60)]])
+        check(store.rows.map(\.id) == ["new"], "a newer failed deploy on the branch also settles it")
+        // Held on main under a newer preview branch deploy, or under a newer build on main that may be held too: kept.
+        set(["site": [d("pr", .ready, project: "site", minutesAgo: 10, branch: "feature"), d("held", .waiting, project: "site", minutesAgo: 15 * 1440)]])
+        check(store.rows.map(\.id) == ["held", "pr"], "rows keep an older waiting deploy when only other branches moved on, ranked above ready")
         check(store.overall == .waiting && store.showsIcon, "overall waiting; the hidden-when-idle icon shows")
+        set(["site": [d("b2", .building, project: "site", minutesAgo: 1), d("held", .waiting, project: "site", minutesAgo: 60)]])
+        check(store.rows.map(\.id) == ["b2", "held"], "a newer build on the same branch doesn't settle it yet")
+        set(["site": [d("pr", .ready, project: "site", minutesAgo: 10, branch: "feature"), d("held", .waiting, project: "site", minutesAgo: 15 * 1440)]])
         check(!store.anyBuilding, "waiting isn't building: no 5s polling")
         check(store.headline(at: now) == "Not yet. site is waiting to deploy.", "headline, one waiting: \(store.headline(at: now))")
         set(["site": [d("held", .waiting, project: "site", minutesAgo: 60)], "docs": [d("held2", .waiting, project: "docs", minutesAgo: 30)]])
@@ -185,7 +194,7 @@ NOTIFICATION
         check(store.overall == .building && store.rows.map(\.id) == ["b", "held"], "overall building; the newer row first among in-progress")
         set(["api": [d("b", .building, project: "api", minutesAgo: 1, startedAgo: 60)]])
         check(store.headline(at: now) == "Not yet. 1 building, about 1m left.", "headline, one building alone keeps its estimate")
-        set(["site": [d("f", .failed, project: "site", minutesAgo: 5), d("held", .waiting, project: "site", minutesAgo: 60)]])
+        set(["site": [d("f", .failed, project: "site", minutesAgo: 5, branch: "feature"), d("held", .waiting, project: "site", minutesAgo: 60)]])
         check(store.headline(at: now) == "Nope. site failed." && store.overall == .failed && store.rows.map(\.id) == ["f", "held"],
               "a failure outranks waiting in the headline, icon and rows")
         set(["site": [d("r", .ready, project: "site", minutesAgo: 5)]])
@@ -278,6 +287,12 @@ NOTIFICATION
         pass([d("j", .waiting, project: "site", minutesAgo: 0.02, canApprove: false)])
         pass([d("j", .ready, project: "site", minutesAgo: 0.02)])
         check(delivered.count == 5 && n.justFinished, "waiting -> production ready notifies like building -> ready")
+        // Re-run of a deploy that shipped, or a deploy workflow chained after CI on the same commit: ready -> waiting.
+        pass([d("j", .waiting, project: "site", minutesAgo: 0.02, detail: approvable, canApprove: true)])
+        check(delivered.count == 6 && delivered[5].content.subtitle == "Waiting for your approval.", "ready -> waiting you can approve asks too")
+        pass([d("j", .failed, project: "site", minutesAgo: 0.02)])
+        pass([d("j", .waiting, project: "site", minutesAgo: 0.02, detail: approvable, canApprove: true)])
+        check(delivered.count == 8 && delivered[7].content.subtitle == "Waiting for your approval.", "failed -> waiting (re-run) asks again")
     }
     static func all<T>(of items: [T], _ ok: (T) -> Bool) -> Bool { items.allSatisfy(ok) }
 }
