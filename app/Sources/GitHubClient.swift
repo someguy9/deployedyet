@@ -107,7 +107,8 @@ struct GitHubClient: ProviderClient {
             $0.isDeploy && $0.status == "completed" && ["failure", "timed_out"].contains($0.conclusion ?? "")
                 && now.timeIntervalSince($0.created) < 7 * 86_400
         }
-        for run in candidates.prefix(3) {
+        // Newest by when the attempt ran: a re-run keeps its original created_at in the API order.
+        for run in candidates.sorted(by: { $0.created > $1.created }).prefix(3) {
             let attempt = run.run_attempt ?? 1
             let key = "\(repo):\(run.id):\(attempt)"
             switch failureReads.withLock({ $0[key] }) {

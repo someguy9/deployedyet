@@ -77,11 +77,12 @@ struct ReadError: Error {}
 
         // MARK: which runs get a jobs read, and the path each one reads
         func run(_ id: Int, _ status: String, _ conclusion: String? = nil, sha: String = "abc", name: String? = nil, event: String = "push",
-                 attempt: Int = 1, hoursAgo: Double = 1) -> Run {
+                 attempt: Int = 1, hoursAgo: Double = 1, startedHoursAgo: Double? = nil) -> Run {
             let created = iso.string(from: now.addingTimeInterval(-hoursAgo * 3600))
+            let started = iso.string(from: now.addingTimeInterval(-(startedHoursAgo ?? hoursAgo) * 3600))
             let json = """
             {"id":\(id),"name":"\(name ?? "Workflow \(id)")","head_branch":"main","head_sha":"\(sha)","event":"\(event)","status":"\(status)",
-             "conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),"run_attempt":\(attempt),"created_at":"\(created)","run_started_at":"\(created)",
+             "conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),"run_attempt":\(attempt),"created_at":"\(created)","run_started_at":"\(started)",
              "updated_at":"\(created)","html_url":"https://github.com/acme/site/actions/runs/\(id)","head_commit":{"message":"Ship it\\n\\nbody"}}
             """
             return try! JSONDecoder().decode(Run.self, from: Data(json.utf8))
@@ -124,6 +125,12 @@ struct ReadError: Error {}
         let newest = (30..<36).map { run($0, "completed", "failure", hoursAgo: Double(36 - $0)) }.reversed() // newest first, like the API
         _ = await summaries(Array(newest))
         check(asked == [path(35, 1), path(34, 1), path(33, 1)], "newest 3 failed runs per repo only (\(asked))")
+        asked = []
+        // A re-run that just failed keeps its old created_at, so the API lists it last; it still counts as newest.
+        let rerun = [run(50, "completed", "failure", hoursAgo: 1), run(51, "completed", "failure", hoursAgo: 2),
+                     run(52, "completed", "failure", hoursAgo: 3), run(53, "completed", "failure", attempt: 2, hoursAgo: 10, startedHoursAgo: 0.1)]
+        _ = await summaries(rerun)
+        check(asked == [path(53, 2), path(50, 1), path(51, 1)], "a just-failed re-run is among the newest 3 (\(asked))")
         asked = []
 
         // A failed read: no detail, retried no sooner than 10 minutes later.
@@ -188,7 +195,7 @@ struct ReadError: Error {}
                             url: nil, siteURL: nil, projectURL: nil)
         vercel.failureDetail = "Command \"npm run build\" exited with 1"
         store.post(vercel)
-        check(delivered.last?.content.body == "Command \"npm run build\" exited with 1", "any provider, no subject: just the detail")
+        check(delivered.last?.content.body == "Command \"npm run build\" exited with 1\nmain · production", "any provider, no subject: the detail, then where it went")
         var ready = Deploy(id: "r", provider: .vercel, projectID: "p", projectName: "web", accountLabel: "a", team: "t", state: .ready,
                        isProduction: true, branch: "main", message: "Ship it", createdAt: now, startedAt: nil, duration: nil,
                        url: nil, siteURL: nil, projectURL: nil)

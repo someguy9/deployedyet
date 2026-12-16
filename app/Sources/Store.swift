@@ -748,7 +748,7 @@ final class Store {
         // Why it failed comes first, so the notification alone says what broke.
         let why = deploy.state == .failed ? deploy.failureDetail?.nilIfEmpty : nil
         content.body = deploy.state == .waiting ? deploy.waitingDetail ?? place
-            : why.map { subject.isEmpty ? $0 : "\($0)\n\(subject)" } ?? about
+            : why.map { [$0, about].filter { !$0.isEmpty }.joined(separator: "\n") } ?? about
         content.threadIdentifier = deploy.projectID // a busy project's deploys stack together in Notification Center
         content.userInfo = DeployNotification.userInfo(for: deploy)
         if let category = DeployNotification.category(for: deploy) { content.categoryIdentifier = category }
