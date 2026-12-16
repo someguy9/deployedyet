@@ -16,6 +16,12 @@ struct GitHubClient: ProviderClient {
     // ponytail: never pruned; it gains one entry per held run, a few a month at most.
     private static let pendingReads = OSAllocatedUnfairLock<[String: (updated: String?, readAt: Date, pending: Pending)]>(initialState: [:])
 
+    /// Jobs reads for failed runs, per repo, run and attempt. A finished attempt never changes, so a good read is kept
+    /// for the session; a failed one (403, 404, network, rate limit) is retried no sooner than 10 minutes later.
+    // ponytail: never pruned; one entry per failed attempt, gone on relaunch.
+    fileprivate static let failureReads = OSAllocatedUnfairLock<[String: FailureRead]>(initialState: [:])
+    fileprivate enum FailureRead { case read(String?), failed(Date) }
+
     func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) {
         var repos: [Repo]
         if discover {
@@ -37,7 +43,7 @@ struct GitHubClient: ProviderClient {
         }
 
         let wanted = repos.filter { teams.contains($0.full_name) }
-        let results = await withTaskGroup(of: (repo: String, runs: [Run]?, pending: [Int: Pending], error: Error?).self) { group in
+        let results = await withTaskGroup(of: (repo: String, runs: [Run]?, pending: [Int: Pending], failures: [Int: String], error: Error?).self) { group in
             for repo in wanted {
                 group.addTask {
                     do {
@@ -60,9 +66,12 @@ struct GitHubClient: ProviderClient {
                             pending[run.id] = found
                             Self.pendingReads.withLock { $0[key] = (run.updated_at, .now, found) }
                         }
-                        return (repo.full_name, r.workflow_runs, pending, nil)
+                        let failures = await Self.failureSummaries(repo: repo.full_name, runs: r.workflow_runs) {
+                            try await get($0, ["per_page": "100"])
+                        }
+                        return (repo.full_name, r.workflow_runs, pending, failures, nil)
                     } catch {
-                        return (repo.full_name, nil, [:], error)
+                        return (repo.full_name, nil, [:], [:], error)
                     }
                 }
             }
@@ -70,6 +79,7 @@ struct GitHubClient: ProviderClient {
         }
         let runs = Dictionary(results.compactMap { r in r.runs.map { (r.repo, $0) } }, uniquingKeysWith: { a, _ in a })
         let pending = results.reduce(into: [Int: Pending]()) { $0.merge($1.pending) { a, _ in a } }
+        let failures = results.reduce(into: [Int: String]()) { $0.merge($1.failures) { a, _ in a } }
         let failed = results.filter { $0.error != nil }
         let rateLimit = failed.first { ($0.error as? AppError)?.isRateLimit == true }?.error
         if !wanted.isEmpty, failed.count == wanted.count, !discover, let error = rateLimit ?? failed.first?.error { throw error }
@@ -77,13 +87,48 @@ struct GitHubClient: ProviderClient {
         // Repos that failed to load runs keep their last-known runs in the Store; leave them out here.
         let projects = repos
             .filter { !failed.map(\.repo).contains($0.full_name) }
-            .map { $0.project(runs: runs[$0.full_name] ?? [], pending: pending, account: account) }
+            .map { $0.project(runs: runs[$0.full_name] ?? [], pending: pending, failures: failures, account: account) }
         return (projects, failed.map { TeamRef(id: $0.repo, name: $0.repo) }, rateLimit != nil)
     }
 
     func suggestedLabel() async throws -> String {
         let me: User = try await get("/user", [:])
         return me.login
+    }
+
+    /// Why each recent failed deploy run failed, by run id: its attempt's first failed job and step. One read per
+    /// attempt, newest 3 failed runs from the last 7 days. A failed read only costs the detail: the run still shows
+    /// as failed, and the repo isn't marked unreachable or rate limited for it.
+    fileprivate static func failureSummaries(repo: String, runs: [Run], now: Date = .now,
+                                             read: (String) async throws -> JobsResponse) async -> [Int: String] {
+        var summaries: [Int: String] = [:]
+        let candidates = runs.filter {
+            // startup_failure has no jobs: it keeps "Could not start".
+            $0.isDeploy && $0.status == "completed" && ["failure", "timed_out"].contains($0.conclusion ?? "")
+                && now.timeIntervalSince($0.created) < 7 * 86_400
+        }
+        // Newest by when the attempt ran: a re-run keeps its original created_at in the API order.
+        for run in candidates.sorted(by: { $0.created > $1.created }).prefix(3) {
+            let attempt = run.run_attempt ?? 1
+            let key = "\(repo):\(run.id):\(attempt)"
+            switch failureReads.withLock({ $0[key] }) {
+            case .read(let summary):
+                summaries[run.id] = summary
+                continue
+            case .failed(let at) where now.timeIntervalSince(at) < 600:
+                continue
+            default: break
+            }
+            do {
+                let summary = try await read("/repos/\(repo)/actions/runs/\(run.id)/attempts/\(attempt)/jobs").summary
+                summaries[run.id] = summary
+                failureReads.withLock { $0[key] = .read(summary) }
+            } catch {
+                // Another account may have read it already; don't trade a good read for a failure.
+                failureReads.withLock { if case .read = $0[key] {} else { $0[key] = .failed(now) } }
+            }
+        }
+        return summaries
     }
 
     private func get<T: Decodable>(_ path: String, _ query: [String: String]) async throws -> T {
@@ -117,10 +162,10 @@ private struct Repo: Decodable {
     var owner: String { String(full_name.split(separator: "/").first ?? "") }
     var name: String { String(full_name.split(separator: "/").last ?? "") }
 
-    func project(runs: [Run], pending: [Int: Pending] = [:], account: Account) -> Project {
+    func project(runs: [Run], pending: [Int: Pending] = [:], failures: [Int: String] = [:], account: Account) -> Project {
         let projectID = "gh:\(full_name)"
         let deploys = Dictionary(grouping: runs.filter(\.isDeploy), by: { $0.head_sha ?? String($0.id) })
-            .map { sha, runs in Run.deploy(sha: sha, runs: runs, pending: pending, projectID: projectID, repo: self, account: account) }
+            .map { sha, runs in Run.deploy(sha: sha, runs: runs, pending: pending, failures: failures, projectID: projectID, repo: self, account: account) }
             .sorted { $0.createdAt > $1.createdAt }
         return Project(
             id: projectID, name: name, accountID: account.id,
@@ -166,7 +211,7 @@ private struct Run: Decodable {
 
     var started: Date? { run_started_at.flatMap { try? Date($0, strategy: .iso8601) } }
 
-    func workflow(_ pending: Pending? = nil) -> DeployWorkflow {
+    func workflow(_ pending: Pending? = nil, failure: String? = nil) -> DeployWorkflow {
         let detail = switch (status, conclusion) {
         case ("completed", "timed_out"): "Timed out"
         case ("completed", "startup_failure"): "Could not start"
@@ -179,7 +224,7 @@ private struct Run: Decodable {
         default: state.label
         }
         return DeployWorkflow(id: id, name: name ?? "Workflow \(id)", state: state,
-                              detail: detail, attempt: run_attempt ?? 1,
+                              detail: state == .failed ? failure ?? detail : detail, attempt: run_attempt ?? 1,
                               url: html_url.flatMap(URL.init(string:)))
     }
 
@@ -191,7 +236,8 @@ private struct Run: Decodable {
 
     /// All runs for one commit become one deploy: building if any run is, else failed if any failed, else waiting
     /// if any waits for approval. An active build beats a pause, and a real failure is news even while another waits.
-    static func deploy(sha: String, runs: [Run], pending: [Int: Pending] = [:], projectID: String, repo: Repo, account: Account) -> Deploy {
+    static func deploy(sha: String, runs: [Run], pending: [Int: Pending] = [:], failures: [Int: String] = [:],
+                       projectID: String, repo: Repo, account: Account) -> Deploy {
         let states = runs.map(\.state)
         let state: DeployState = states.contains(.building) ? .building
             : states.contains(.failed) ? .failed
@@ -208,6 +254,13 @@ private struct Run: Decodable {
         let production = runs.contains { $0.head_branch == defaultBranch && !["pull_request", "pull_request_target"].contains($0.event ?? "") }
         let commit = first.head_commit?.message?.components(separatedBy: .newlines).first
         let label = runs.count == 1 ? first.workflow().name : "\(runs.count) workflows"
+        // Why it failed: the newest failed run that says, named when the commit ran more than one workflow.
+        let explained = runs.filter { $0.state == .failed && failures[$0.id] != nil }.sorted { $0.created > $1.created }
+        let failureDetail = explained.first.map { run in
+            let more = explained.count - 1
+            return (runs.count > 1 ? "\(run.workflow().name): " : "") + failures[run.id]!
+                + (more > 0 ? " (+\(more) more workflow\(more == 1 ? "" : "s"))" : "")
+        }
         return Deploy(
             id: "gh:\(repo.full_name):\(sha)",
             provider: .github,
@@ -227,8 +280,9 @@ private struct Run: Decodable {
             siteURL: nil,
             projectURL: URL(string: "https://github.com/\(repo.full_name)/actions"),
             commit: first.head_sha,
+            failureDetail: state == .failed ? failureDetail : nil,
             failureSignature: runs.filter { $0.state == .failed }.map { "\($0.id):\($0.run_attempt ?? 1)" }.sorted().joined(separator: ","),
-            workflows: runs.map { $0.workflow(pending[$0.id]) }.sorted {
+            workflows: runs.map { $0.workflow(pending[$0.id], failure: failures[$0.id]) }.sorted {
                 let order: [DeployState] = [.building, .failed, .waiting, .ready, .canceled]
                 let left = order.firstIndex(of: $0.state)!
                 let right = order.firstIndex(of: $1.state)!
@@ -239,6 +293,34 @@ private struct Run: Decodable {
             waitingDetail: waitingOn?.detail,
             canApprove: waitingOn?.canApprove
         )
+    }
+}
+
+/// GET /repos/{owner}/{repo}/actions/runs/{id}/attempts/{attempt}/jobs: one attempt's jobs and their steps.
+private struct JobsResponse: Decodable {
+    let jobs: [Job]
+    struct Job: Decodable {
+        let name: String?
+        let conclusion: String?
+        let steps: [Step]?
+    }
+    struct Step: Decodable {
+        let name: String?
+        let conclusion: String?
+    }
+
+    /// "build › Run npm test": the first failed job in API order and its first failed step, "(+2 more)" for the
+    /// other failed jobs. Cancelled and skipped jobs (fail-fast, `needs`) aren't failures. nil when none failed.
+    var summary: String? {
+        let failed = jobs.filter { ["failure", "timed_out"].contains($0.conclusion ?? "") }
+        guard let job = failed.first else { return nil }
+        let name = job.name?.nilIfEmpty ?? "Job"
+        let text = if let step = job.steps?.first(where: { $0.conclusion == "failure" })?.name?.nilIfEmpty {
+            "\(name) › \(step)"
+        } else {
+            job.conclusion == "timed_out" ? "\(name) timed out" : "\(name) failed"
+        }
+        return failed.count > 1 ? "\(text) (+\(failed.count - 1) more)" : text
     }
 }
 

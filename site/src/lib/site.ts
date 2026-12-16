@@ -36,7 +36,7 @@ export const providers: Provider[] = [
     id: "githubactions",
     name: "GitHub Actions",
     tint: "#2088FF",
-    tracks: "Runs are grouped by commit. Expand a row’s workflows to see each fetched run’s status and retry attempt, then open that exact run on GitHub. A run held by an environment (required reviewers or a wait timer) shows as waiting, with what it’s waiting on. Cron jobs and bot runs don’t count.",
+    tracks: "Runs are grouped by commit. A failed row names the job and step that broke, like “test › Run npm test”. Expand a row’s workflows to see each fetched run’s status and retry attempt, then open that exact run on GitHub. A run held by an environment (required reviewers or a wait timer) shows as waiting, with what it’s waiting on. Cron jobs and bot runs don’t count.",
     token: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from.",
     tokenUrl: "https://github.com/settings/personal-access-tokens/new",
   },
@@ -97,7 +97,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "When does it send a notification?",
-    a: "When a deploy fails, when a production deploy goes live and when a GitHub deploy is waiting on your approval. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
+    a: "When a deploy fails (with why, when the provider says), when a production deploy goes live and when a GitHub deploy is waiting on your approval. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
   },
   {
     q: "Can I clear a failure without hiding it?",
@@ -204,7 +204,7 @@ export const providerPages: ProviderPage[] = [
     intro: "If you deploy with GitHub Actions, the icon tells you when a push is still running, when it passed and when a workflow broke.",
     points: [
       { head: "Grouped by commit", body: "Each push is one row. Expand it to see every fetched workflow run, with in-progress and failed runs first." },
-      { head: "Retries and exact runs", body: "See each run’s status and retry attempt, then open that exact run on GitHub for its jobs and logs." },
+      { head: "See what broke", body: "A failed row names the job and step that broke, like “test › Run npm test”, so you know before you open GitHub. Then open that exact run, retry attempt and all, for its logs." },
       { head: "No cron noise", body: "Scheduled runs and bot runs don’t count, so the icon only reacts to your pushes." },
       { head: "Notifications on failure", body: "Get told when a run fails, or when a deploy is waiting on your approval. Click the bell on a running row to hear when just that one finishes." },
       { head: "Read-only token", body: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from. It stays in your Keychain." },
@@ -218,7 +218,7 @@ export const providerPages: ProviderPage[] = [
     faqs: [
       { q: "Which permissions does the GitHub token need?", a: "A fine-grained token with Read access to Actions and Metadata, limited to the repos you deploy from." },
       { q: "Does it show scheduled workflows?", a: "No. Cron jobs and bot runs are left out so the icon only reacts to pushes." },
-      { q: "Can I see why a workflow failed?", a: "Expand the row to see each workflow run and its retry attempt, then click one to open that exact run on GitHub with its jobs and logs." },
+      { q: "Can I see why a workflow failed?", a: "Yes. A failed row names the first job and step that failed, like “build › Run npm test”, and the notification says it too. Expand the row to see each workflow run with its own failing step, then click one to open that exact run on GitHub for its logs. The app reads job and step names only, never logs." },
       { q: "What about environments that need approval?", a: "A run held by required reviewers, a wait timer or another protection rule shows as waiting, with a pause icon and what it’s waiting on. It doesn’t keep the icon wobbling, and if your token’s user can approve it you get a notification." },
       { q: "Does it work with GitHub Enterprise?", a: "It talks to api.github.com, so it works with repos on github.com." },
     ],

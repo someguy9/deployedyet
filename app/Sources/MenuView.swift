@@ -453,7 +453,8 @@ struct DeployRow: View {
                                     Text(workflow.name).lineLimit(2)
                                     Spacer(minLength: 4)
                                     VStack(alignment: .trailing, spacing: 1) {
-                                        Text(workflow.detail).foregroundStyle(.secondary)
+                                        // A failed job and step can run long: one line here, whole in the row above and the tooltip.
+                                        Text(workflow.detail).foregroundStyle(.secondary).lineLimit(1)
                                         if workflow.attempt > 1 {
                                             Text("Attempt \(workflow.attempt)").foregroundStyle(.tertiary)
                                         }
@@ -465,7 +466,7 @@ struct DeployRow: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(workflow.url == nil)
-                            .help("Open this workflow run on GitHub")
+                            .help(workflow.state == .failed ? "\(workflow.detail)\n\nOpen this workflow run on GitHub" : "Open this workflow run on GitHub")
                             .accessibilityLabel("\(workflow.name), \(workflow.detail), attempt \(workflow.attempt)")
                         }
                     }
