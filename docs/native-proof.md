@@ -13,6 +13,7 @@ How to build one. `app/Tests/appearance-idle-proof.py` is a counter example; `ap
 4. Keep top-level code in `main.swift`, and put `@MainActor` on helpers that read the stub.
 5. Don't call `UNUserNotificationCenter.current()` from a harness: an unbundled binary has no bundle and it crashes. Inject what the view would read instead (see `NotifySection.readStatus`).
 6. The harness window is never key, so toggles and buttons draw in their inactive (grey) style. That's the capture, not the view.
+7. Build with `-plugin-path <Xcode>/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins` (the harness scripts add it when that folder exists). Some Xcode installs leave SwiftUI's macro plugins off `swiftc`'s default path, and `@State` then fails with "plugin for module 'SwiftUIMacros' not found".
 
 Driving keys: `app/Tests/menu-keyboard-proof.py` hosts the menu in an `NSPanel` and posts `NSEvent.keyEvent(...)` with `NSApp.postEvent`, which local monitors see; `NSApp.sendEvent` skips them. Local monitors run in no fixed order, so a second monitor can't tell whether the first consumed a key: wrap the registration call instead. Calling `app.activate(ignoringOtherApps:)` before `makeKeyAndOrderFront` usually makes the panel key, so posted characters reach a focused text field; when it doesn't, insert text through the field editor.
 
