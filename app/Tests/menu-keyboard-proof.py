@@ -17,6 +17,10 @@ import subprocess
 import sys
 import tempfile
 
+# Some Xcode installs leave SwiftUI's macro plugins (@State) off swiftc's default search path.
+plugins = Path(subprocess.run(['xcode-select', '-p'], capture_output=True, text=True).stdout.strip(),
+               'Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins')
+swiftc = ['swiftc', *(['-plugin-path', str(plugins)] if plugins.is_dir() else [])]
 root = Path(os.environ.get('DEPLOYEDYET_SOURCES') or Path(__file__).resolve().parents[2] / 'app/Sources')
 out = Path(sys.argv[1] if len(sys.argv) > 1 else '/private/tmp/deployedyet-menu-keyboard-proof')
 
@@ -316,7 +320,7 @@ with tempfile.TemporaryDirectory(prefix='deployedyet-menu-keyboard-') as tmp:
     files = {'main.swift': main, 'Stubs.swift': stubs, 'Models.swift': models, 'Menu.swift': 'import SwiftUI\n' + menu}
     for name, text in files.items():
         Path(tmp, name).write_text(text)
-    build = subprocess.run(['swiftc', '-o', 'harness', *files], cwd=tmp, capture_output=True, text=True)
+    build = subprocess.run([*swiftc, '-o', 'harness', *files], cwd=tmp, capture_output=True, text=True)
     assert build.returncode == 0, build.stderr
     result = subprocess.run(['./harness', str(out)], cwd=tmp, capture_output=True, text=True, timeout=120)
 print(result.stdout, end='')

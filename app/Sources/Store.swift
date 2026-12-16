@@ -744,7 +744,11 @@ final class Store {
         // GitHub runs have no preview/production target, only branches, so name the target for the others alone.
         let target = deploy.provider == .github ? nil : deploy.isProduction ? "production" : "preview"
         let place = [deploy.branch, target].compactMap { $0 }.joined(separator: " · ")
-        content.body = deploy.state == .waiting ? deploy.waitingDetail ?? place : subject.isEmpty ? place : subject
+        let about = subject.isEmpty ? place : subject
+        // Why it failed comes first, so the notification alone says what broke.
+        let why = deploy.state == .failed ? deploy.failureDetail?.nilIfEmpty : nil
+        content.body = deploy.state == .waiting ? deploy.waitingDetail ?? place
+            : why.map { subject.isEmpty ? $0 : "\($0)\n\(subject)" } ?? about
         content.threadIdentifier = deploy.projectID // a busy project's deploys stack together in Notification Center
         content.userInfo = DeployNotification.userInfo(for: deploy)
         if let category = DeployNotification.category(for: deploy) { content.categoryIdentifier = category }
