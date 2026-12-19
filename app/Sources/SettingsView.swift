@@ -32,6 +32,11 @@ struct SettingsView: View {
         .onAppear {
             if pane == nil { pane = store.accounts.first.map { .account($0.id) } ?? .add }
         }
+        .onChange(of: store.settingsAccount, initial: true) { _, id in
+            guard let id else { return }
+            if store.accounts.contains(where: { $0.id == id }) { pane = .account(id) }
+            store.settingsAccount = nil
+        }
     }
 
     private var sidebar: some View {
@@ -222,7 +227,20 @@ private struct AccountPane: View {
                         }
                     }
                 } else {
-                    Button("Replace Token…") { replacingToken = true }
+                    HStack(spacing: 10) {
+                        Button("Replace Token…") { replacingToken = true }
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            if let line = TokenExpiry.settingsLine(account.tokenExpires, now: context.date) {
+                                Label {
+                                    Text(line.text)
+                                } icon: {
+                                    if line.warn { Image(systemName: "exclamationmark.triangle.fill") }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(line.warn ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                            }
+                        }
+                    }
                 }
                 if all.count > 12 {
                     HStack(spacing: 6) {
@@ -680,6 +698,10 @@ private struct NotifySection: View {
             Toggle(isOn: $store.notifyApproval) {
                 Text("A deploy needs my approval")
                 Text("GitHub Actions runs held by an environment you can approve.")
+            }
+            Toggle(isOn: $store.notifyTokenExpiry) {
+                Text("A token is about to expire")
+                Text("Once, a week before, so you can replace it before checks stop.")
             }
             Text("Click the bell on a building or waiting deploy to hear about that one no matter what.")
                 .font(.caption)

@@ -83,7 +83,7 @@ final class Analytics {
     func capture(_ event: Event) { captured += 1 }
 }
 
-@MainActor enum SettingsWindow { static func show(_ store: Store) {} }
+@MainActor enum SettingsWindow { static func show(_ store: Store, account: UUID? = nil) {} }
 
 /// The real logo reads the app's asset catalog; a tinted dot keeps the meta line's shape.
 struct ProviderLogo: View {

@@ -72,8 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum SettingsWindow {
     private static var window: NSWindow?
 
-    static func show(_ store: Store) {
+    /// `account`: open on that account's pane (a token about to expire).
+    static func show(_ store: Store, account: UUID? = nil) {
         Analytics.shared.capture(.settingsOpened)
+        if let account { store.settingsAccount = account }
         if window == nil {
             let host = NSHostingController(rootView: SettingsView().environment(store))
             let w = NSWindow(contentViewController: host)

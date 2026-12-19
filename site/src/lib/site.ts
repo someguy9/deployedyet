@@ -97,7 +97,11 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "When does it send a notification?",
-    a: "When a deploy fails (with why, when the provider says), when a production deploy goes live and when a GitHub deploy is waiting on your approval. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
+    a: "When a deploy fails (with why, when the provider says), when a production deploy goes live, when a GitHub deploy is waiting on your approval and once when a token is a week from expiring. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
+  },
+  {
+    q: "What happens when my token expires?",
+    a: "You hear about it first. Settings shows each token’s expiry date, and a week before, the menu’s monitoring status warns you and you get one notification, with a shortcut to that account so you can replace the token in place. If it does run out, the menu says it expired and when. GitHub, Vercel and Cloudflare all report the date to the token itself, so it needs no extra permission.",
   },
   {
     q: "Can I clear a failure without hiding it?",
@@ -160,7 +164,7 @@ export const providerPages: ProviderPage[] = [
       "Pick the projects you care about. They show up in the menu right away.",
     ],
     faqs: [
-      { q: "Does Vercel have a read-only token?", a: "Not yet. You can scope a token to one team and give it an expiry date, so do that. The app only reads deployments and never writes anything, and you can check the code on GitHub." },
+      { q: "Does Vercel have a read-only token?", a: "Not yet. You can scope a token to one team and give it an expiry date, so do that; the app warns you a week before it runs out. The app only reads deployments and never writes anything, and you can check the code on GitHub." },
       { q: "Does it show preview deploys?", a: "Yes. Previews are tracked by default, and you can turn them off for any project by right-clicking it in the menu." },
       { q: "Can I track more than one Vercel team?", a: "Yes. Add one token per team. Every team’s projects end up in the same list, and you can collapse each group in Settings." },
       { q: "How often does it check Vercel?", a: "Every 5 seconds while something is building and once a minute otherwise. If Vercel rate limits it, it backs off, and it catches up when your Mac wakes." },

@@ -61,6 +61,9 @@ final class Store {
         UserDefaults.standard.set(notifyApproval, forKey: "notifyApproval")
         if notifyApproval != oldValue { Analytics.shared.capture(.settingChanged(.notifyApproval, notifyApproval)) }
     } }
+    var notifyTokenExpiry: Bool { didSet { UserDefaults.standard.set(notifyTokenExpiry, forKey: "notifyTokenExpiry") } }
+    /// The account Settings should show next (a token warning or notification asked for it). Settings clears it.
+    var settingsAccount: UUID?
     var watched: Set<String> = []
     private(set) var projects: [Project] = []
     private(set) var errors: [UUID: String] = [:]
@@ -136,6 +139,7 @@ final class Store {
         notifyFailed = UserDefaults.standard.object(forKey: "notifyFailed") as? Bool ?? true
         notifyReady = UserDefaults.standard.object(forKey: "notifyReady") as? Bool ?? true
         notifyApproval = UserDefaults.standard.object(forKey: "notifyApproval") as? Bool ?? true
+        notifyTokenExpiry = UserDefaults.standard.object(forKey: "notifyTokenExpiry") as? Bool ?? true
         // "colorIcon" was the old on/off switch: on meant always; off gets the new default, automatic.
         iconColor = UserDefaults.standard.string(forKey: "iconColor").flatMap(IconColor.init)
             ?? (UserDefaults.standard.bool(forKey: "colorIcon") ? .always : .automatic)
@@ -151,6 +155,7 @@ final class Store {
         }
         let center = UNUserNotificationCenter.current()
         notificationDelegate.acknowledge = { [weak self] in self?.acknowledgeFailure(projectID: $0, deployID: $1) }
+        notificationDelegate.openAccount = { [weak self] in if let self { SettingsWindow.show(self, account: $0) } }
         center.delegate = notificationDelegate
         center.setNotificationCategories(DeployNotification.categories)
         // The answer is ignored here; Settings → General reads the status and says when notifications are off.
@@ -439,8 +444,9 @@ final class Store {
                     anyThrew = true
                     continue
                 }
-                accountErrors[account.id] = error.localizedDescription
-                errors[account.id] = error.localizedDescription
+                let message = (error as? AppError)?.message(tokenExpires: account.tokenExpires) ?? error.localizedDescription
+                accountErrors[account.id] = message
+                errors[account.id] = message
                 all += mine // keep last known
                 // Only blips force a full retry. A revoked token would otherwise make every account refresh every 10s.
                 if !((error as? AppError)?.isAuth ?? false) { anyThrew = true }
@@ -474,6 +480,7 @@ final class Store {
         Self.writeCache(projects, successfulChecks: lastSuccessfulChecks)
         notifyFinished()
         updateWobble()
+        if full { Task { await checkTokens() } }
     }
 
     /// Picks projects that appeared since the last full refresh. Vercel and Cloudflare: right away. GitHub: once the
@@ -524,6 +531,10 @@ final class Store {
         guard result.unreachable.isEmpty && !result.rateLimited else { throw AppError.incompleteValidation }
         guard Keychain.set(token, for: account.id) else { throw AppError.keychain }
         credentialVersions[account.id, default: 0] += 1
+        if let i = accounts.firstIndex(where: { $0.id == account.id }) { // the full refresh below reads the new one's
+            accounts[i].tokenExpires = nil
+            accounts[i].tokenChecked = nil
+        }
         backoff[account.id] = nil
         accountErrors[account.id] = nil
         fullUnreachable[account.id] = nil
@@ -577,6 +588,7 @@ final class Store {
             lastPicked = nil
             Task { await refresh() }
         }
+        Task { await checkTokens() }
         connected = true
         Analytics.shared.capture(.accountConnected(provider))
         return account
@@ -733,6 +745,47 @@ final class Store {
         seenProjects = []
     }
 
+    // MARK: - Token expiry (docs/token-expiry.md)
+
+    /// Reads when each token expires, then notifies about any that expire within 7 days. After every full refresh and
+    /// a new account; Vercel and Cloudflare are asked at most every 12 hours, GitHub's comes from calls already made.
+    /// A failed read keeps what was known and never shows an error.
+    func checkTokens(now: Date = .now) async {
+        for account in accounts where TokenExpiry.due(account, now: now) && (backoff[account.id] ?? .distantPast) <= now {
+            // The loop walks a copy taken at the start; a pass running meanwhile may have stamped this one already.
+            guard let live = accounts.firstIndex(where: { $0.id == account.id }), TokenExpiry.due(accounts[live], now: now),
+                  let token = Keychain.get(account.id) else { continue }
+            let version = credentialVersions[account.id, default: 0]
+            // Stamped before asking, so a second pass running meanwhile doesn't ask again.
+            if account.provider != .github { accounts[live].tokenChecked = now }
+            let teams = Array(Set(projects.filter { $0.accountID == account.id }.map(\.teamID))).sorted()
+            let read = await account.provider.client(token: token).tokenExpiry(teams: teams)
+            guard credentialVersions[account.id, default: 0] == version, let i = accounts.firstIndex(where: { $0.id == account.id }),
+                  let read, read != accounts[i].tokenExpires else { continue }
+            accounts[i].tokenExpires = read
+        }
+        notifyExpiring(now: now)
+    }
+
+    /// Once per token and expiry date, as it comes within 7 days. Kept on the account, so a relaunch stays quiet.
+    private func notifyExpiring(now: Date) {
+        guard notifyTokenExpiry else { return }
+        for account in accounts {
+            guard let expires = account.tokenExpires, TokenExpiry.isSoon(expires, now: now), account.expiryNotified != expires,
+                  let i = accounts.firstIndex(where: { $0.id == account.id }) else { continue }
+            accounts[i].expiryNotified = expires
+            postTokenExpiry(account, expires: expires, now: now)
+        }
+    }
+
+    private func postTokenExpiry(_ account: Account, expires: Date, now: Date) {
+        let content = UNMutableNotificationContent()
+        content.title = "\(account.label) token expires \(TokenExpiry.relative(expires, now: now))"
+        content.body = "Replace it in Settings."
+        content.userInfo = ["accountID": account.id.uuidString]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "token-expiry-\(account.id)", content: content, trigger: nil))
+    }
+
     private func post(_ deploy: Deploy) {
         let content = UNMutableNotificationContent()
         content.title = deploy.projectName
@@ -821,6 +874,8 @@ enum DeployNotification {
     enum Response: Equatable {
         case open(URL)
         case acknowledge(projectID: String, deployID: String)
+        /// A token expiry notification: Settings, on that account.
+        case openAccount(UUID)
     }
 
     /// nil: nothing to do. The banner itself opens the deploy page, as it always has.
@@ -830,7 +885,9 @@ enum DeployNotification {
             (userInfo[key] as? String).flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
         }
         switch action {
-        case UNNotificationDefaultActionIdentifier: return https("url").map(Response.open)
+        case UNNotificationDefaultActionIdentifier:
+            if let account = (userInfo["accountID"] as? String).flatMap(UUID.init(uuidString:)) { return .openAccount(account) }
+            return https("url").map(Response.open)
         case openSiteAction: return https("siteURL").map(Response.open)
         case acknowledgeAction:
             guard let project = userInfo["projectID"] as? String, let deploy = userInfo["deployID"] as? String else { return nil }
@@ -845,6 +902,7 @@ enum DeployNotification {
 private final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     /// Set by Store once it exists. @MainActor, so calling it hops to where Store lives.
     var acknowledge: (@MainActor (_ projectID: String, _ deployID: String) -> Void)?
+    var openAccount: (@MainActor (UUID) -> Void)?
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
@@ -854,6 +912,7 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
         switch DeployNotification.response(action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo) {
         case .open(let url): NSWorkspace.shared.open(url)
         case .acknowledge(let project, let deploy): await acknowledge?(project, deploy)
+        case .openAccount(let id): await openAccount?(id)
         case nil: break
         }
     }

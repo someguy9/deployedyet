@@ -96,6 +96,9 @@ struct GitHubClient: ProviderClient {
         return me.login
     }
 
+    /// From the expiry header on the calls this token already made (getJSON notes it). No call of its own.
+    func tokenExpiry(teams: [String]) async -> Date?? { TokenExpiry.seenGitHub(token) }
+
     /// Why each recent failed deploy run failed, by run id: its attempt's first failed job and step. One read per
     /// attempt, newest 3 failed runs from the last 7 days. A failed read only costs the detail: the run still shows
     /// as failed, and the repo isn't marked unreachable or rate limited for it.

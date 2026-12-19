@@ -66,6 +66,14 @@ struct CloudflareClient: ProviderClient {
         return me.result.email ?? "Cloudflare"
     }
 
+    /// User tokens verify at /user; account-owned ones (cfat_) only under one of their accounts.
+    func tokenExpiry(teams: [String]) async -> Date?? {
+        if let verify: TokenExpiry.CloudflareVerify = try? await get("/user/tokens/verify", [:]) { return verify.expiry }
+        guard let account = teams.first,
+              let verify: TokenExpiry.CloudflareVerify = try? await get("/accounts/\(account)/tokens/verify", [:]) else { return nil }
+        return verify.expiry
+    }
+
     private func allAccounts() async throws -> [CFAccount] {
         var out: [CFAccount] = []
         var page = 1

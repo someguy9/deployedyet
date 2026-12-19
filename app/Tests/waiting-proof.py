@@ -317,10 +317,10 @@ struct Deploy { let id: String; let state: DeployState }
 struct Project { let id: String; let accountID: UUID; let teamID: String; let latest: [Deploy] }
 struct Result { var projects: [Project]; var unreachable: [TeamRef]; var rateLimited: Bool }
 struct Provider { func client(token: String) -> Client { Client() } }
-struct Account { let id: UUID; let provider = Provider() }
+struct Account { let id: UUID; let provider = Provider(); var tokenExpires: Date? }
 var asked: [Set<String>] = []
 struct Client { func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> Result { asked.append(teams); return fixtureResult } }
-enum AppError: Error { case network; var isAuth: Bool { false }; var isRateLimit: Bool { false } }
+enum AppError: Error { case network; var isAuth: Bool { false }; var isRateLimit: Bool { false }; func message(tokenExpires: Date?) -> String { "network" } }
 enum Keychain { static func get(_ id: UUID) -> String? { "synthetic" } }
 struct Ack: Hashable { let accountID: UUID; let projectID: String; let deploymentID: String }
 var fixtureResult = Result(projects: [], unreachable: [], rateLimited: false)
@@ -335,6 +335,7 @@ var fixtureResult = Result(projects: [], unreachable: [], rateLimited: false)
     func autoPick(_ projects: [Project], account: Account, client: Client, version: Int) async -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) { (projects, [], false) }
     static func unreachableMessage(_ teams: [TeamRef]) -> String? { nil }
     static func writeCache(_ projects: [Project], successfulChecks: [UUID: Date]) {}
+    func checkTokens() async {}
     func notifyFinished() {}; func updateWobble() {}; func learnBuildTimes() {}; func trackWaits() {}
     REFRESH
 }

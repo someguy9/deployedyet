@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 enum Provider: String, Codable, CaseIterable {
@@ -47,6 +48,9 @@ enum Provider: String, Codable, CaseIterable {
         }
     }
 
+    /// The company, for "GitHub token for acme": the token is GitHub's, not Actions'.
+    var company: String { self == .github ? "GitHub" : name }
+
     var apiHost: String {
         switch self {
         case .vercel: "api.vercel.com"
@@ -71,6 +75,9 @@ protocol ProviderClient: Sendable {
     /// Teams that refuse are listed in `unreachable`; it throws only when nothing could be read.
     func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool)
     func suggestedLabel() async throws -> String
+    /// When the token expires: `.some(nil)` never, outer nil couldn't tell (a failed read, never an error).
+    /// `teams`: the account's teams, for Cloudflare's account-owned tokens.
+    func tokenExpiry(teams: [String]) async -> Date??
 }
 
 /// A Vercel team or Cloudflare account that couldn't be (fully) read this time.
@@ -92,6 +99,9 @@ func getJSON<T: Decodable>(_ base: String, _ path: String, _ query: [String: Str
             throw AppError.http(429, provider)
         }
         throw AppError.http(http.statusCode, provider)
+    }
+    if provider == .github, let http = response as? HTTPURLResponse {
+        TokenExpiry.noteGitHub(token, header: http.value(forHTTPHeaderField: "github-authentication-token-expiration"))
     }
     return try JSONDecoder().decode(T.self, from: data)
 }
@@ -148,6 +158,123 @@ struct Account: Codable, Identifiable, Hashable {
     var id = UUID()
     var label: String
     var provider: Provider
+    /// When the token stops working, as the provider reports it. nil: never, or not known yet.
+    var tokenExpires: Date?
+    /// Last Vercel or Cloudflare expiry read, so it's asked about once every 12 hours (GitHub's is free).
+    var tokenChecked: Date?
+    /// The expiry already notified about, so a relaunch doesn't say it again. A new token's new date can.
+    var expiryNotified: Date?
+}
+
+/// Token expiry: parsing what each provider reports, the 7-day warning and its wording. Pure, so
+/// app/Tests/token-expiry-proof.py can check it. See docs/token-expiry.md.
+enum TokenExpiry {
+    static let window: TimeInterval = 7 * 86_400
+    static let recheck: TimeInterval = 12 * 3600
+
+    /// Expires within 7 days and hasn't yet. An expired token is the error path's job.
+    static func isSoon(_ expires: Date?, now: Date) -> Bool {
+        guard let expires else { return false }
+        return expires > now && expires.timeIntervalSince(now) < window
+    }
+
+    /// Vercel and Cloudflare cost a call, so once every 12 hours; GitHub's rides on calls already made.
+    static func due(_ account: Account, now: Date) -> Bool {
+        account.provider == .github || account.tokenChecked.map { now.timeIntervalSince($0) >= recheck } ?? true
+    }
+
+    /// "today", "tomorrow", "in 3 days", by calendar day.
+    static func relative(_ expires: Date, now: Date) -> String {
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: expires)).day ?? 0
+        return days <= 0 ? "today" : days == 1 ? "tomorrow" : "in \(days) days"
+    }
+
+    /// "Dec 12", with the year when it isn't this year's.
+    static func day(_ date: Date, now: Date) -> String {
+        Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
+            ? date.formatted(.dateTime.month(.abbreviated).day())
+            : date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    /// Settings' line under the account. `warn`: within 7 days or already expired.
+    static func settingsLine(_ expires: Date?, now: Date) -> (text: String, warn: Bool)? {
+        guard let expires else { return nil }
+        if expires <= now { return ("Token expired \(day(expires, now: now))", true) }
+        if isSoon(expires, now: now) { return ("Token expires \(relative(expires, now: now))", true) }
+        return ("Token expires \(expires.formatted(.dateTime.month(.abbreviated).day().year()))", false)
+    }
+
+    /// The menu's warning, nil unless it expires within 7 days.
+    static func menuLine(_ account: Account, now: Date) -> String? {
+        guard let expires = account.tokenExpires, isSoon(expires, now: now) else { return nil }
+        return "\(account.provider.company) token for \(account.label) expires \(relative(expires, now: now))"
+    }
+
+    // MARK: GitHub: a header on every authenticated response, only when the token has an expiry
+
+    /// "2026-12-24 19:07:53 UTC", or with an offset ("-0800"). nil for anything else.
+    static func github(_ header: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
+        let text = header.trimmingCharacters(in: .whitespaces)
+        return formatter.date(from: text.hasSuffix(" UTC") ? String(text.dropLast(4)) + " +0000" : text)
+    }
+
+    /// What GitHub said last, per token: `.some(nil)` a response without the header (no expiry). In memory only.
+    private static let seen = OSAllocatedUnfairLock<[Int: Date?]>(initialState: [:])
+
+    static func noteGitHub(_ token: String, header: String?) {
+        let value = header.map(github)
+        if value == .some(nil) { return } // a header that doesn't parse says nothing, not "no expiry"
+        seen.withLock { $0[token.hashValue] = .some(value ?? nil) }
+    }
+
+    static func seenGitHub(_ token: String) -> Date?? {
+        seen.withLock { $0[token.hashValue] }
+    }
+
+    // MARK: Vercel: GET /v5/user/tokens/current
+
+    struct VercelToken: Decodable {
+        let token: Token
+        struct Token: Decodable {
+            /// Milliseconds, sent as a number or a numeric string.
+            let expiresAt: Millis?
+        }
+        var expiry: Date? { token.expiresAt.map { Date(timeIntervalSince1970: $0.value / 1000) } }
+    }
+
+    struct Millis: Decodable {
+        let value: Double
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let n = try? c.decode(Double.self) { value = n; return }
+            guard let n = Double(try c.decode(String.self)) else {
+                throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a number")
+            }
+            value = n
+        }
+    }
+
+    // MARK: Cloudflare: GET /user/tokens/verify, or /accounts/{id}/tokens/verify for an account-owned token
+
+    struct CloudflareVerify: Decodable {
+        let result: Result
+        struct Result: Decodable {
+            let status: String?
+            let expires_on: String?
+        }
+        /// `.some(nil)` no expiry. Expired with no date can't say when: unknown.
+        var expiry: Date?? {
+            if let on = result.expires_on {
+                guard let date = try? Date(on, strategy: .iso8601) else { return nil }
+                return .some(date)
+            }
+            return result.status == "expired" ? nil : .some(nil)
+        }
+    }
 }
 
 /// Compared by severity so `max()` gives the menu bar state. Raw values are what the disk cache holds: never renumber.
@@ -386,6 +513,14 @@ enum AppError: LocalizedError {
     var isRateLimit: Bool {
         if case .http(429, _) = self { return true }
         return false
+    }
+
+    /// What the menu says: a rejected token whose stored expiry has passed says so, by date.
+    func message(tokenExpires: Date?, now: Date = .now) -> String {
+        if isAuth, case .http(_, let p) = self, let tokenExpires, tokenExpires <= now {
+            return "\(p.company) token expired on \(TokenExpiry.day(tokenExpires, now: now)). Replace it in Settings."
+        }
+        return errorDescription ?? ""
     }
 
     var errorDescription: String? {
