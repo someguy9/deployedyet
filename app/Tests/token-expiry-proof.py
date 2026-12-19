@@ -240,6 +240,13 @@ import UserNotifications
         await store.checkTokens(now: now.addingTimeInterval(38 * 3600))
         check(!FakeAPI.calls.contains("/v5/user/tokens/current"), "an account in rate-limit cooldown isn't asked")
         store.backoff = [:]
+        // Two passes at once (a full refresh and a new account): each token is still asked once.
+        FakeAPI.reset(all)
+        async let first: Void = store.checkTokens(now: now.addingTimeInterval(51 * 3600))
+        async let second: Void = store.checkTokens(now: now.addingTimeInterval(51 * 3600))
+        _ = await (first, second)
+        check(FakeAPI.calls.filter { $0.hasSuffix("tokens/current") }.count == 1 && FakeAPI.calls.filter { $0.hasSuffix("/verify") }.count == 2,
+              "overlapping passes ask each token once (\(FakeAPI.calls))")
 
         // Relaunch: accounts come back from their saved JSON; the notification isn't repeated.
         let saved = try JSONEncoder().encode(store.accounts)

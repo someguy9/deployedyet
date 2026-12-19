@@ -752,10 +752,12 @@ final class Store {
     /// A failed read keeps what was known and never shows an error.
     func checkTokens(now: Date = .now) async {
         for account in accounts where TokenExpiry.due(account, now: now) && (backoff[account.id] ?? .distantPast) <= now {
-            guard let token = Keychain.get(account.id) else { continue }
+            // The loop walks a copy taken at the start; a pass running meanwhile may have stamped this one already.
+            guard let live = accounts.firstIndex(where: { $0.id == account.id }), TokenExpiry.due(accounts[live], now: now),
+                  let token = Keychain.get(account.id) else { continue }
             let version = credentialVersions[account.id, default: 0]
             // Stamped before asking, so a second pass running meanwhile doesn't ask again.
-            if account.provider != .github, let i = accounts.firstIndex(where: { $0.id == account.id }) { accounts[i].tokenChecked = now }
+            if account.provider != .github { accounts[live].tokenChecked = now }
             let teams = Array(Set(projects.filter { $0.accountID == account.id }.map(\.teamID))).sorted()
             let read = await account.provider.client(token: token).tokenExpiry(teams: teams)
             guard credentialVersions[account.id, default: 0] == version, let i = accounts.firstIndex(where: { $0.id == account.id }),
