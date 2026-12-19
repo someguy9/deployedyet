@@ -47,6 +47,11 @@ struct VercelClient: ProviderClient {
         return me.user.name ?? me.user.username
     }
 
+    func tokenExpiry(teams: [String]) async -> Date?? {
+        guard let current: TokenExpiry.VercelToken = try? await get("/v5/user/tokens/current", [:]) else { return nil }
+        return .some(current.expiry)
+    }
+
     private func get<T: Decodable>(_ path: String, _ query: [String: String]) async throws -> T {
         try await getJSON("https://api.vercel.com", path, query, token: token, provider: .vercel)
     }

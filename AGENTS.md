@@ -22,6 +22,8 @@ No screen access in this session? Render the real view in-process and count re-r
 
 How the "~40s left" build estimate learns and forgets: [docs/build-estimates.md](docs/build-estimates.md).
 
+Token expiry (where each provider reports it, the 12-hour read limit, the 7-day warning): [docs/token-expiry.md](docs/token-expiry.md).
+
 A failed GitHub Actions deploy reads its attempt's jobs (`/actions/runs/{id}/attempts/{n}/jobs`) to name the failing job and step: newest 3 failed runs per repo from the last 7 days, cached per attempt for the session, a failed read retried after 10 minutes and never marking the repo unreachable. Checked by `app/Tests/github-failure-proof.py`; `app/Tests/github-failure-capture.py` renders it.
 
 `DeployState` is cached on disk by raw value: never renumber it. `.waiting` (4, a GitHub run held for approval) sorts between ready and building by severity, never polls at 5s and never wobbles the icon; its rules are checked by `app/Tests/waiting-proof.py`.

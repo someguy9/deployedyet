@@ -40,6 +40,7 @@ import UserNotifications
     var notifyFailed = true
     var notifyReady = true
     var notifyApproval = true
+    var notifyTokenExpiry = true
 }
 
 /// Settings is 860 wide with a 250 sidebar and a 1pt divider; 569 is the narrowest the window goes.
@@ -58,9 +59,9 @@ MainActor.assumeIsolated {
         }
         .formStyle(.grouped)
         .environment(store)
-        .frame(width: width, height: 230)
+        .frame(width: width, height: 340)
         let host = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 230), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 340), styleMask: [.titled], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = host
         window.orderFront(nil)

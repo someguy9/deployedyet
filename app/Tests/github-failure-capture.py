@@ -81,7 +81,7 @@ final class Analytics {
     static let shared = Analytics()
     func capture(_ event: Event) {}
 }
-@MainActor enum SettingsWindow { static func show(_ store: Store) {} }
+@MainActor enum SettingsWindow { static func show(_ store: Store, account: UUID? = nil) {} }
 struct ProviderLogo: View {
     let provider: Provider
     var size: CGFloat = 16

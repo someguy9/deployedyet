@@ -207,6 +207,7 @@ struct MenuView: View {
 
     private var monitoringStatus: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
+            let expiring = store.accounts.filter { TokenExpiry.isSoon($0.tokenExpires, now: context.date) }
             DisclosureGroup(isExpanded: $showMonitoring) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -224,6 +225,9 @@ struct MenuView: View {
                                 if let retry = store.backoff[account.id], retry > context.date {
                                     Text("Cooldown: \(Int(ceil(retry.timeIntervalSince(context.date))))s remaining")
                                 }
+                                if let expires = account.tokenExpires, TokenExpiry.isSoon(expires, now: context.date) {
+                                    Text("Token expires \(TokenExpiry.relative(expires, now: context.date))").foregroundStyle(.orange)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
@@ -237,10 +241,22 @@ struct MenuView: View {
                     Button("Open Settings…", action: showSettings)
                         .accessibilityLabel("Open Settings to resolve monitoring issues")
                         .padding(.top, 6)
+                } else if let account = expiring.first {
+                    Button("Open Settings…") { showSettings(account: account.id) }
+                        .accessibilityLabel("Open Settings to replace the \(account.label) token")
+                        .padding(.top, 6)
                 }
             } label: {
-                Label(store.monitoringDegraded ? "Monitoring needs attention" : "Monitoring status", systemImage: store.monitoringDegraded ? "exclamationmark.triangle.fill" : "checkmark.circle")
-                    .foregroundStyle(store.monitoringDegraded ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                // Expiring tokens warn here only: deploy state stays the headline and the icon.
+                if store.monitoringDegraded {
+                    Label("Monitoring needs attention", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                } else if let first = expiring.first {
+                    Label(expiring.count == 1 ? TokenExpiry.menuLine(first, now: context.date) ?? "" : "\(expiring.count) tokens expire soon",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                } else {
+                    Label("Monitoring status", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                }
             }
             .font(.caption)
             .padding(.horizontal, 14)
@@ -340,9 +356,11 @@ struct MenuView: View {
         .padding(14)
     }
 
-    private func showSettings() {
+    private func showSettings() { showSettings(account: nil) }
+
+    private func showSettings(account: UUID?) {
         closeMenu()
-        SettingsWindow.show(store)
+        SettingsWindow.show(store, account: account)
     }
 }
 
