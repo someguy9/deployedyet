@@ -1,5 +1,12 @@
 [
   {
+    "tag_name": "v0.1.22",
+    "published_at": "2026-12-20T16:51:49Z",
+    "body": "## What's new\n\n- **A week's warning before a token expires.** Settings now shows when each account's token expires, next to Replace Token. Within 7 days, the menu warns (\"GitHub token for octo expires in 3 days\") and Open Settings goes straight to that account. You also get one notification per token, which you can turn off with the new \"A token is about to expire\" toggle. No new permissions: GitHub's expiry comes from calls the app already makes, and Vercel and Cloudflare are checked at most every 12 hours.\n- **Expired tokens say so.** Instead of \"rejected the token\", an expired token now reads like \"GitHub token expired on Dec 12. Replace it in Settings.\"\n\n**Full changelog:** https://github.com/someguy9/deployedyet/compare/v0.1.21...v0.1.22\n",
+    "draft": false,
+    "prerelease": false
+  },
+  {
     "tag_name": "v0.1.21",
     "published_at": "2026-12-16T19:38:21Z",
     "body": "## What's new\n\n- **Failed GitHub Actions deploys say what broke.** A failed row now names the job and step that failed, like `build › Run npm test`. When one commit runs several workflows, the workflow name comes first. Expand the workflows to see each failed run's own job and step. This uses the Actions: Read permission you already gave. Only the newest 3 failed runs per repo from the last 7 days are read, once per attempt. Step names only, never logs.\n- **Failure notifications lead with the reason.** For Vercel, Cloudflare and GitHub Actions, a failure notification now starts with the failure detail, followed by the commit subject (or the branch and target when there's no commit message).\n- Updates now use Sparkle 2.11.0, which includes upstream security fixes.\n\n**Full changelog:** https://github.com/someguy9/deployedyet/compare/v0.1.20...v0.1.21\n",
