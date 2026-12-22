@@ -732,7 +732,7 @@ final class Store {
                 }
                 guard deploy.state != .building else { continue }
                 // Its "taking longer than usual" banner is old news once it stops building, canceled included.
-                if stuckNotified[deploy.id] != nil, seen[deploy.id] == .building || watched.contains(deploy.id) {
+                if stuckNotified[deploy.id] != nil, seen[deploy.id] == .building || seen[deploy.id] == .waiting || watched.contains(deploy.id) {
                     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["stuck-\(deploy.id)"])
                 }
                 if deploy.state == .canceled { // ignored, like SCOPE says; just drop any watch
