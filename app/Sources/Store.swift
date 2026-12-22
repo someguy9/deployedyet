@@ -63,8 +63,9 @@ final class Store {
     } }
     var notifyTokenExpiry: Bool { didSet { UserDefaults.standard.set(notifyTokenExpiry, forKey: "notifyTokenExpiry") } }
     var notifyStuck: Bool { didSet { UserDefaults.standard.set(notifyStuck, forKey: "notifyStuck") } }
-    /// Deploys already notified as stuck, kept on disk so a relaunch mid-build stays quiet. Pruned to deploys in view.
-    private var stuckNotified: Set<String> { didSet { save(stuckNotified, "stuckNotified") } }
+    /// Deploys already notified as stuck, and when, kept on disk so a relaunch mid-build stays quiet. Pruned by age,
+    /// not by what's in view: a stuck build that drops out of one poll (an API blip, untrack and re-track) mustn't alert twice.
+    private var stuckNotified: [String: Date] { didSet { save(stuckNotified, "stuckNotified") } }
     /// The account Settings should show next (a token warning or notification asked for it). Settings clears it.
     var settingsAccount: UUID?
     var watched: Set<String> = []
@@ -144,7 +145,7 @@ final class Store {
         notifyApproval = UserDefaults.standard.object(forKey: "notifyApproval") as? Bool ?? true
         notifyTokenExpiry = UserDefaults.standard.object(forKey: "notifyTokenExpiry") as? Bool ?? true
         notifyStuck = UserDefaults.standard.object(forKey: "notifyStuck") as? Bool ?? true
-        stuckNotified = Self.load("stuckNotified") ?? []
+        stuckNotified = Self.load("stuckNotified") ?? [:]
         // "colorIcon" was the old on/off switch: on meant always; off gets the new default, automatic.
         iconColor = UserDefaults.standard.string(forKey: "iconColor").flatMap(IconColor.init)
             ?? (UserDefaults.standard.bool(forKey: "colorIcon") ? .always : .automatic)
@@ -385,7 +386,9 @@ final class Store {
         let full = full || lastFull.map { Date.now.timeIntervalSince($0) > 600 } ?? true
         let quick = !full && (lastPicked.map { Date.now.timeIntervalSince($0) < 55 } ?? false)
         var all: [Project] = []
-        var fresh: Set<String> = [] // projects a provider returned this pass, not carried from the last one or the disk cache
+        // "account:project" a provider returned this pass, not carried from the last one, the disk cache or a failed team.
+        // Keyed by account too: two tokens can see one project, and the dedupe may keep the other account's stale copy.
+        var fresh: Set<String> = []
         var anyThrew = false
         let snapshot = accounts
         let versions = credentialVersions
@@ -436,7 +439,7 @@ final class Store {
                 }
                 let failed = Set(result.unreachable.map(\.id))
                 all += result.projects
-                fresh.formUnion(result.projects.map(\.id))
+                fresh.formUnion(result.projects.filter { !failed.contains($0.teamID) }.map { "\(account.id):\($0.id)" })
                 if result.rateLimited { all += mine }
                 // Last known for teams we didn't ask or that blipped; the dedupe below keeps fresh copies first.
                 all += mine.filter { p in failed.contains(p.teamID) || (teams.map { !$0.contains(p.teamID) } ?? false) }
@@ -614,6 +617,8 @@ final class Store {
         // Picks stay: another token may see the same team. Unfetched ids are ignored by `rows`.
         let gone = Set(projects.filter { $0.accountID == account.id }.map(\.id))
         buildSamples = buildSamples.filter { !gone.contains($0.key) } // their ids name repos and Workers
+        let goneDeploys = Set(projects.filter { $0.accountID == account.id }.flatMap(\.latest).map(\.id))
+        stuckNotified = stuckNotified.filter { !goneDeploys.contains($0.key) } // GitHub's ids name the repo too
         projects.removeAll { $0.accountID == account.id }
         Self.writeCache(projects, successfulChecks: lastSuccessfulChecks) // its names and commits leave the disk now, not at the next poll
         errors[account.id] = nil
@@ -735,6 +740,9 @@ final class Store {
                 let finished = watched.contains(deploy.id) || seen[deploy.id] == .building || seen[deploy.id] == .waiting || isNew
                 guard finished else { continue }
                 justFinished = true
+                if stuckNotified[deploy.id] != nil { // its "taking longer than usual" banner is old news now
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["stuck-\(deploy.id)"])
+                }
                 let wasWatched = watched.remove(deploy.id) != nil
                 if wasWatched || (deploy.state == .failed && notifyFailed) || (deploy.state == .ready && deploy.isProduction && notifyReady) {
                     post(deploy)
@@ -751,13 +759,14 @@ final class Store {
     /// returned this pass: a build the disk cache or an unreadable account still calls building says nothing about now.
     /// A finish still notifies as usual.
     private func checkStuck(fresh: Set<String>, at now: Date = .now) {
-        var notified = stuckNotified.intersection(projects.flatMap(\.latest).map(\.id))
+        // ponytail: 7 days outlasts any build a provider keeps running; ids are unique per deploy, so age is the only limit.
+        var notified = stuckNotified.filter { now.timeIntervalSince($0.value) < 7 * 86_400 }
         if notifyStuck {
-            for project in projects where selected.contains(project.id) && fresh.contains(project.id) {
-                for deploy in tracked(project) where !notified.contains(deploy.id) {
+            for project in projects where selected.contains(project.id) && fresh.contains("\(project.accountID):\(project.id)") {
+                for deploy in tracked(project) where notified[deploy.id] == nil {
                     guard let stuck = BuildEstimate.stuck(deploy, typical: typicalBuildTime(project.id), at: now,
                                                           resumedAt: resumedAt[deploy.id]) else { continue }
-                    notified.insert(deploy.id)
+                    notified[deploy.id] = now
                     postStuck(deploy, stuck)
                 }
             }

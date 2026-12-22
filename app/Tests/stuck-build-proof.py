@@ -32,7 +32,8 @@ def extract(start, text=store_source):
 methods = '\n'.join(extract(name) for name in [
     'private func tracked(', 'func typicalBuildTime(', 'private func trackWaits(', 'private func checkStuck(',
     'private func postStuck(', 'private func notifyFinished(', 'private func post(',
-]).replace('private ', '').replace('UNUserNotificationCenter.current().add(', 'fixtureAdd(')
+]).replace('private ', '').replace('UNUserNotificationCenter.current().add(', 'fixtureAdd(')\
+    .replace('UNUserNotificationCenter.current().removeDeliveredNotifications(', 'fixtureRemove(')
 notification = extract('enum DeployNotification')
 models = (root / 'Models.swift').read_text()
 models = models.replace(extract('func client(token:', models), '')
@@ -44,7 +45,10 @@ import UserNotifications
 var delivered: [UNNotificationRequest] = []
 func fixtureAdd(_ request: UNNotificationRequest) { delivered.append(request) }
 /// Stands in for UserDefaults: what a relaunch reads back.
-var disk: Set<String> = []
+var disk: [String: Date] = [:]
+var removed: [String] = []
+func fixtureRemove(withIdentifiers ids: [String]) { removed += ids }
+let account = UUID()
 
 final class FixtureStore {
     var projects: [Project] = []
@@ -60,7 +64,7 @@ final class FixtureStore {
     var watched: Set<String> = []
     var justFinished = false
     var notifyFailed = true, notifyReady = true, notifyApproval = true, notifyStuck = true
-    var stuckNotified: Set<String> { didSet { disk = stuckNotified } }
+    var stuckNotified: [String: Date] { didSet { disk = stuckNotified } }
     init() { stuckNotified = disk } // like Store.init loading "stuckNotified"
     METHODS
 }
@@ -123,13 +127,13 @@ NOTIFICATION
         // MARK: Store: one notification per stuck deploy
         let samples = (0..<3).map { BuildEstimate.Sample(id: "s\($0)", createdAt: now.addingTimeInterval(-Double($0) * 3600), duration: 120) }
         func project(_ id: String, _ deploys: [Deploy]) -> Project {
-            Project(id: id, name: id, accountID: UUID(), teamID: "acme", team: "acme", latest: deploys)
+            Project(id: id, name: id, accountID: account, teamID: "acme", team: "acme", latest: deploys)
         }
         func pass(_ store: FixtureStore, _ deploys: [String: [Deploy]], fresh: Set<String>? = nil, at time: Date = now) {
             store.projects = deploys.keys.sorted().map { project($0, deploys[$0]!) }
             store.trackWaits(at: time)
             store.notifyFinished()
-            store.checkStuck(fresh: fresh ?? Set(deploys.keys), at: time)
+            store.checkStuck(fresh: Set((fresh ?? Set(deploys.keys)).map { "\(account):\($0)" }), at: time)
         }
         func fresh() -> FixtureStore {
             let s = FixtureStore()
@@ -147,7 +151,7 @@ NOTIFICATION
               "its own id (a finish doesn't replace it), stacked with the project, no buttons")
         check(DeployNotification.response(action: UNNotificationDefaultActionIdentifier, userInfo: n.content.userInfo) == .open(URL(string: "https://vercel.com/acme/api/b1")!),
               "clicking it opens the deploy, like other deploy notifications")
-        check(store.stuckNotified == ["b1"] && disk == ["b1"], "remembered, and saved")
+        check(store.stuckNotified == ["b1": now] && disk == ["b1": now], "remembered with when, and saved")
         for _ in 0..<3 { pass(store, ["api": [d("b1", .building, minutesAgo: 14, startedAgo: 13)]]) }
         check(delivered.count == 1, "still stuck on the next passes: no repeat")
 
@@ -155,14 +159,25 @@ NOTIFICATION
         pass(store, ["api": [d("b1", .building, minutesAgo: 20, startedAgo: 19)]])
         check(delivered.count == 1, "relaunched while still stuck: no repeat")
 
+        // Out of view for a pass (a Cloudflare builds/latest blip drops the build row, untrack and re-track): still remembered.
+        pass(store, ["api": [d("wr", .ready, minutesAgo: 600)]])
+        check(store.stuckNotified["b1"] != nil, "dropped out of one pass: still remembered")
+        pass(store, ["api": [d("b1", .building, minutesAgo: 21, startedAgo: 20)]])
+        check(delivered.count == 1, "back in view, still stuck: no second alert")
+
+        check(removed.isEmpty, "nothing withdrawn while it's still building")
         pass(store, ["api": [d("b1", .failed, minutesAgo: 20, startedAgo: 19)]])
         check(delivered.count == 2 && delivered[1].identifier == "b1" && delivered[1].content.subtitle == "Build failed. Click to see why.",
               "the stuck build fails: its normal failure notification still posts")
-        pass(store, ["api": [d("b2", .ready, minutesAgo: 1)]])
-        check(store.stuckNotified.isEmpty && disk.isEmpty, "out of view: forgotten, on disk too")
+        check(removed == ["stuck-b1"], "and its stale \"taking longer than usual\" banner is withdrawn")
+        pass(store, ["api": [d("b2", .ready, minutesAgo: 1)]], at: now.addingTimeInterval(6 * 86_400))
+        check(store.stuckNotified["b1"] != nil, "6 days later: still remembered")
+        pass(store, ["api": [d("b2", .ready, minutesAgo: 1)]], at: now.addingTimeInterval(7 * 86_400))
+        check(store.stuckNotified.isEmpty && disk.isEmpty, "7 days later: forgotten, on disk too")
 
         // Fetched this pass or not: a cached "building" row says nothing about now.
         delivered = []
+        disk = [:] // a new scenario, not a relaunch
         store = fresh()
         pass(store, ["api": [d("c1", .building, minutesAgo: 3 * 1440)], "web": [d("c2", .building, minutesAgo: 2 * 1440)]], fresh: [])
         check(delivered.isEmpty && store.stuckNotified.isEmpty, "launch with ancient cached builds and nothing fetched (offline): nothing, not remembered")
@@ -172,9 +187,16 @@ NOTIFICATION
         pass(store, ["api": [d("c1", .ready, minutesAgo: 3 * 1440)], "web": [d("c2", .building, minutesAgo: 2 * 1440)]], fresh: ["api", "web"])
         check(delivered.count == 1 && delivered[0].identifier == "stuck-c2", "still building in a fresh fetch: one alert (a genuinely stuck build at launch)")
         check(delivered[0].content.body == "Building 48h.\nShip the thing", "no estimate for web, 2 days in: no usual time, in hours: \(delivered[0].content.body.debugDescription)")
+        delivered = []
+        disk = [:]
+        store = fresh()
+        store.projects = [project("api", [d("x1", .building, minutesAgo: 40)])]
+        store.checkStuck(fresh: ["\(UUID()):api"], at: now)
+        check(delivered.isEmpty, "another account fetched the same project id: this account's copy isn't fresh")
 
         // queued wording, a preview, and the place when there's no commit subject
         delivered = []
+        disk = [:] // a new scenario, not a relaunch
         store = fresh()
         pass(store, ["docs": [d("q1", .building, project: "docs", minutesAgo: 32, queued: true, production: false, message: nil)]])
         check(delivered.count == 1 && delivered[0].content.body == "Queued for 32m.\nmain · preview", "queued preview, no subject: \(delivered.first?.content.body.debugDescription ?? "nil")")
@@ -183,6 +205,7 @@ NOTIFICATION
 
         // multiple stuck at once: one each
         delivered = []
+        disk = [:] // a new scenario, not a relaunch
         store = fresh()
         pass(store, ["api": [d("m1", .building, minutesAgo: 15, startedAgo: 15), d("m0", .building, minutesAgo: 40, startedAgo: 39)],
                      "web": [d("m2", .building, project: "web", minutesAgo: 35)]])
@@ -190,6 +213,7 @@ NOTIFICATION
 
         // not tracked: unpicked, or a preview of a production-only project
         delivered = []
+        disk = [:] // a new scenario, not a relaunch
         store = fresh()
         store.selected = ["web"]
         store.productionOnly = ["web"]
@@ -198,6 +222,7 @@ NOTIFICATION
 
         // waiting, then approved: counts from the resume
         delivered = []
+        disk = [:] // a new scenario, not a relaunch
         store = fresh()
         pass(store, ["api": [d("w1", .waiting, minutesAgo: 3 * 1440)]], at: now.addingTimeInterval(-60))
         pass(store, ["api": [d("w1", .building, minutesAgo: 3 * 1440)]])
@@ -207,6 +232,7 @@ NOTIFICATION
 
         // the toggle, and watched deploys
         delivered = []
+        disk = [:] // a new scenario, not a relaunch
         store = fresh()
         store.notifyStuck = false
         store.watched = ["t1"]
@@ -234,11 +260,12 @@ struct Result { var projects: [Project]; var unreachable: [TeamRef]; var rateLim
 struct Provider { func client(token: String) -> Client { Client() } }
 struct Account { let id: UUID; let provider = Provider(); var tokenExpires: Date? }
 enum AppError: Error { case network; var isAuth: Bool { false }; var isRateLimit: Bool { false }; func message(tokenExpires: Date?) -> String { "network" } }
-struct Client { func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> Result { if fixtureThrows { throw AppError.network }; return fixtureResult } }
+struct Client { func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> Result {
+    if fixtureThrows.contains(account.id) { throw AppError.network }; return fixtureResult[account.id]! } }
 enum Keychain { static func get(_ id: UUID) -> String? { "synthetic" } }
 struct Ack: Hashable { let accountID: UUID; let projectID: String; let deploymentID: String }
-var fixtureThrows = false
-var fixtureResult = Result(projects: [], unreachable: [], rateLimited: false)
+var fixtureThrows: Set<UUID> = []
+var fixtureResult: [UUID: Result] = [:]
 var freshSeen: [Set<String>] = []
 @MainActor final class FixtureStore {
     var refreshing = false; var lastFull: Date?; var lastPicked: Date?; var lastAttempt: Date?
@@ -264,17 +291,34 @@ var freshSeen: [Set<String>] = []
     let cachedA = Project(id: "a", accountID: id, teamID: "t1", latest: [Deploy(id: "old", state: .building)])
     let cachedB = Project(id: "b", accountID: id, teamID: "t2", latest: [Deploy(id: "old2", state: .building)])
     store.projects = [cachedA, cachedB]; store.selected = ["a", "b"] // last-known rows from the disk cache
-    fixtureThrows = true
+    fixtureThrows = [id]
     await store.refresh(full: true)
     check(freshSeen.last == [] && store.projects.count == 2, "the account can't be read: cached rows kept, none count as fetched")
-    fixtureThrows = false
-    fixtureResult = Result(projects: [Project(id: "a", accountID: id, teamID: "t1", latest: [Deploy(id: "old", state: .building)])],
-                           unreachable: [TeamRef(id: "t2", name: "Team 2")], rateLimited: false)
+    fixtureThrows = []
+    fixtureResult[id] = Result(projects: [Project(id: "a", accountID: id, teamID: "t1", latest: [Deploy(id: "old", state: .building)])],
+                               unreachable: [TeamRef(id: "t2", name: "Team 2")], rateLimited: false)
     await store.refresh(full: true)
-    check(freshSeen.last == ["a"] && store.projects.map(\.id).sorted() == ["a", "b"], "one team unreachable: only the project fetched this pass counts")
-    fixtureResult = Result(projects: [cachedA, cachedB], unreachable: [], rateLimited: false)
+    check(freshSeen.last == ["\(id):a"] && store.projects.map(\.id).sorted() == ["a", "b"], "one team unreachable: only the project fetched this pass counts")
+    fixtureResult[id] = Result(projects: [cachedA, cachedB], unreachable: [], rateLimited: false)
     await store.refresh(full: true)
-    check(freshSeen.last == ["a", "b"], "both fetched: both count")
+    check(freshSeen.last == ["\(id):a", "\(id):b"], "both fetched: both count")
+    // Cloudflare's builds/latest blip: the Workers come back (without their build) and the team is reported unreachable.
+    fixtureResult[id] = Result(projects: [cachedA, Project(id: "b", accountID: id, teamID: "t2", latest: [Deploy(id: "wrangler", state: .ready)])],
+                               unreachable: [TeamRef(id: "t2", name: "Team 2")], rateLimited: false)
+    await store.refresh(full: true)
+    check(freshSeen.last == ["\(id):a"], "a team that errored doesn't count as fetched, even when it returned rows")
+    // Two tokens see project p. The first errors; its stale cached copy wins the dedupe over the second's fresh one.
+    let first = UUID(), second = UUID()
+    store.accounts = [Account(id: first), Account(id: second)]
+    store.projects = [Project(id: "p", accountID: first, teamID: "t3", latest: [Deploy(id: "stale", state: .building)])]
+    store.selected = ["p"]
+    fixtureThrows = [first]
+    fixtureResult[second] = Result(projects: [Project(id: "p", accountID: second, teamID: "t3", latest: [Deploy(id: "stale", state: .ready)])],
+                                   unreachable: [], rateLimited: false)
+    await store.refresh(full: true)
+    let kept = store.projects.first { $0.id == "p" }!
+    check(kept.accountID == first && freshSeen.last == ["\(second):p"] && !freshSeen.last!.contains("\(kept.accountID):\(kept.id)"),
+          "the kept copy is the failing account's cached one, and it doesn't count as fetched")
  }
 }
 '''.replace('REFRESH', extract('func refresh(full: Bool = false) async'))

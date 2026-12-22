@@ -61,6 +61,7 @@ final class FixtureStore {
     var seenProjects: Set<String> = []
     var lastNotifyPass: Date?
     var watched: Set<String> = []
+    var stuckNotified: [String: Date] = [:]
     var justFinished = false
     var notifyFailed = true, notifyReady = true, notifyApproval = true
     func isAcknowledged(_ deploy: Deploy) -> Bool { false }
