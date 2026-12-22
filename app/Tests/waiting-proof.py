@@ -61,6 +61,7 @@ final class FixtureStore {
     var seenProjects: Set<String> = []
     var lastNotifyPass: Date?
     var watched: Set<String> = []
+    var stuckNotified: [String: Date] = [:]
     var justFinished = false
     var notifyFailed = true, notifyReady = true, notifyApproval = true
     func isAcknowledged(_ deploy: Deploy) -> Bool { false }
@@ -336,7 +337,7 @@ var fixtureResult = Result(projects: [], unreachable: [], rateLimited: false)
     static func unreachableMessage(_ teams: [TeamRef]) -> String? { nil }
     static func writeCache(_ projects: [Project], successfulChecks: [UUID: Date]) {}
     func checkTokens() async {}
-    func notifyFinished() {}; func updateWobble() {}; func learnBuildTimes() {}; func trackWaits() {}
+    func notifyFinished() {}; func updateWobble() {}; func learnBuildTimes() {}; func trackWaits() {}; func checkStuck(fresh: Set<String>) {}
     REFRESH
 }
 @main struct Proof {

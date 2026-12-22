@@ -42,7 +42,7 @@ var fixtureResult = Result(projects: [], unreachable: [], rateLimited: false)
     static func unreachableMessage(_ teams: [TeamRef]) -> String? { teams.isEmpty ? nil : "Unreachable" }
     static func writeCache(_ projects: [Project], successfulChecks: [UUID: Date]) {}
     func checkTokens() async {}
-    func notifyFinished() {}; func updateWobble() {}; func learnBuildTimes() {}; func trackWaits() {}
+    func notifyFinished() {}; func updateWobble() {}; func learnBuildTimes() {}; func trackWaits() {}; func checkStuck(fresh: Set<String>) {}
     REFRESH
 }
 @main struct Proof {

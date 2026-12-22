@@ -20,7 +20,7 @@ Match the app's real strings, sizes in points and order. When you can't tell if 
 
 No screen access in this session? Render the real view in-process and count re-renders: [docs/native-proof.md](docs/native-proof.md). Run the `app/Tests/*.py` checks before a PR.
 
-How the "~40s left" build estimate learns and forgets: [docs/build-estimates.md](docs/build-estimates.md).
+How the "~40s left" build estimate learns and forgets, and when a build counts as stuck (one notification each): [docs/build-estimates.md](docs/build-estimates.md).
 
 Token expiry (where each provider reports it, the 12-hour read limit, the 7-day warning): [docs/token-expiry.md](docs/token-expiry.md).
 

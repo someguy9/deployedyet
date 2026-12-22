@@ -50,6 +50,7 @@ final class FixtureStore {
     var saved: [String] = []
     var waited: Set<String> = []
     var resumedAt: [String: Date] = [:]
+    var stuckNotified: [String: Date] = [:]
     func save<T>(_ value: T, _ key: String) { saved.append(key) }
     func isAcknowledged(_ deploy: Deploy) -> Bool { false }
     func updateWobble() {}
@@ -167,8 +168,10 @@ final class FixtureStore {
         store.selected.insert("p")
         for build in ["b1", "b2", "b3"] { poll([deploy(build, minutesAgo: 5, duration: 60)]) }
         store.accounts = [Account(id: account, label: "fixture", provider: .cloudflare)]
+        store.stuckNotified = ["b3": now, "elsewhere": now] // b3 is the project's latest
         store.removeAccount(store.accounts[0])
         check(store.buildSamples["p"] == nil && store.selected.contains("p"), "removing the account forgets its projects' build times (picks stay)")
+        check(store.stuckNotified == ["elsewhere": now], "and which of its builds were already called stuck, keeping other accounts'")
     }
 }
 '''.replace('METHODS', methods)

@@ -54,7 +54,7 @@ export const features: Feature[] = [
   {
     tag: "Details",
     title: "Keep an eye on one build",
-    body: "Building rows show a live timer and, once a project has a few builds behind it, about how long is left. Click the bell on one and you’ll get a notification when it’s done, even if you’ve turned the others off.",
+    body: "Building rows show a live timer and, once a project has a few builds behind it, about how long is left. If one hangs well past that, you get one notification. Click the bell on one and you’ll get a notification when it’s done, even if you’ve turned the others off.",
   },
   {
     tag: "Focus",
@@ -97,7 +97,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "When does it send a notification?",
-    a: "When a deploy fails (with why, when the provider says), when a production deploy goes live, when a GitHub deploy is waiting on your approval and once when a token is a week from expiring. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
+    a: "When a deploy fails (with why, when the provider says), when a production deploy goes live, when a GitHub deploy is waiting on your approval, once when a build is stuck (well past its usual time, or 30 minutes before a project has one) and once when a token is a week from expiring. You can turn any of them off under Settings → General. Click the bell on a building row to get told when that one finishes, whatever those settings say. You can acknowledge a failure or open the live site right from the notification, and if macOS has notifications turned off for the app, Settings tells you and links to the switch.",
   },
   {
     q: "What happens when my token expires?",
@@ -154,7 +154,7 @@ export const providerPages: ProviderPage[] = [
       { head: "Production and preview deploys", body: "Every project you pick, with the branch, the short commit, how long it took to build and when it shipped. Building rows show a live timer and about how long is left." },
       { head: "All your teams in one list", body: "Add a token for each Vercel team and their projects end up in the same menu, newest and broken first." },
       { head: "Failures you can act on", body: "When Vercel reports why a build or domain assignment failed, the message or code shows in the row. Click it to open that deployment on Vercel." },
-      { head: "A notification when it matters", body: "You get one when a deploy fails and when a production deploy goes live. Click the bell on a building row to hear about just that one." },
+      { head: "A notification when it matters", body: "You get one when a deploy fails, when a production deploy goes live and when a build sits stuck in the queue or runs far past its usual time. Click the bell on a building row to hear about just that one." },
       { head: "Quiet previews", body: "If one repo builds previews all day, right-click it and stop tracking its previews. Production keeps showing." },
       { head: "Checks right after you push", body: "Turn on “Check right after I push” and point it at your repos folder. It checks every 5 seconds for a minute after each push, so the ? shows up fast." },
     ],
@@ -210,7 +210,7 @@ export const providerPages: ProviderPage[] = [
       { head: "Grouped by commit", body: "Each push is one row. Expand it to see every fetched workflow run, with in-progress and failed runs first." },
       { head: "See what broke", body: "A failed row names the job and step that broke, like “test › Run npm test”, so you know before you open GitHub. Then open that exact run, retry attempt and all, for its logs." },
       { head: "No cron noise", body: "Scheduled runs and bot runs don’t count, so the icon only reacts to your pushes." },
-      { head: "Notifications on failure", body: "Get told when a run fails, or when a deploy is waiting on your approval. Click the bell on a running row to hear when just that one finishes." },
+      { head: "Notifications on failure", body: "Get told when a run fails, when a deploy is waiting on your approval, or when a run is stuck waiting for a runner. Click the bell on a running row to hear when just that one finishes." },
       { head: "Read-only token", body: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from. It stays in your Keychain." },
       { head: "Next to Vercel and Cloudflare", body: "Track your other deploys too and they all end up in one menu, sorted with broken and building stuff first." },
     ],

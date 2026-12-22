@@ -699,6 +699,10 @@ private struct NotifySection: View {
                 Text("A deploy needs my approval")
                 Text("GitHub Actions runs held by an environment you can approve.")
             }
+            Toggle(isOn: $store.notifyStuck) {
+                Text("A build is stuck")
+                Text("Once, when it runs well past its usual time, or after 30 minutes if it has none yet.")
+            }
             Toggle(isOn: $store.notifyTokenExpiry) {
                 Text("A token is about to expire")
                 Text("Once, a week before, so you can replace it before checks stop.")
