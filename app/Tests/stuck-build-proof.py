@@ -170,6 +170,11 @@ NOTIFICATION
         check(delivered.count == 2 && delivered[1].identifier == "b1" && delivered[1].content.subtitle == "Build failed. Click to see why.",
               "the stuck build fails: its normal failure notification still posts")
         check(removed == ["stuck-b1"], "and its stale \"taking longer than usual\" banner is withdrawn")
+        pass(store, ["api": [d("b1", .failed, minutesAgo: 20, startedAgo: 19)]])
+        check(removed == ["stuck-b1"], "withdrawn once, not again on every later pass")
+        pass(store, ["api": [d("k1", .building, minutesAgo: 40)]])
+        pass(store, ["api": [d("k1", .canceled, minutesAgo: 40)]])
+        check(removed == ["stuck-b1", "stuck-k1"], "a stuck build that's canceled: its banner is withdrawn too")
         pass(store, ["api": [d("b2", .ready, minutesAgo: 1)]], at: now.addingTimeInterval(6 * 86_400))
         check(store.stuckNotified["b1"] != nil, "6 days later: still remembered")
         pass(store, ["api": [d("b2", .ready, minutesAgo: 1)]], at: now.addingTimeInterval(7 * 86_400))

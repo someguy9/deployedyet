@@ -731,6 +731,10 @@ final class Store {
                     continue
                 }
                 guard deploy.state != .building else { continue }
+                // Its "taking longer than usual" banner is old news once it stops building, canceled included.
+                if stuckNotified[deploy.id] != nil, seen[deploy.id] == .building || watched.contains(deploy.id) {
+                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["stuck-\(deploy.id)"])
+                }
                 if deploy.state == .canceled { // ignored, like SCOPE says; just drop any watch
                     watched.remove(deploy.id)
                     continue
@@ -740,9 +744,6 @@ final class Store {
                 let finished = watched.contains(deploy.id) || seen[deploy.id] == .building || seen[deploy.id] == .waiting || isNew
                 guard finished else { continue }
                 justFinished = true
-                if stuckNotified[deploy.id] != nil { // its "taking longer than usual" banner is old news now
-                    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["stuck-\(deploy.id)"])
-                }
                 let wasWatched = watched.remove(deploy.id) != nil
                 if wasWatched || (deploy.state == .failed && notifyFailed) || (deploy.state == .ready && deploy.isProduction && notifyReady) {
                     post(deploy)
