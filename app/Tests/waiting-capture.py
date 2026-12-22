@@ -67,6 +67,7 @@ import SwiftUI
     var notifyReady = true
     var notifyApproval = true
     var notifyTokenExpiry = true
+    var notifyStuck = true
     func refreshNow() async {}
     func isAcknowledged(_ d: Deploy) -> Bool { false }
     func toggleWatch(_ id: String) {}
@@ -177,8 +178,8 @@ MainActor.assumeIsolated {
 
         // The Notify section at the Settings detail width (see notify-section-capture.py).
         let notifyHost = NSHostingView(rootView: Form { NotifySection(readStatus: { .authorized }) }
-            .formStyle(.grouped).environment(store).frame(width: 609, height: 260))
-        let notifyWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 609, height: 260), styleMask: [.titled], backing: .buffered, defer: false)
+            .formStyle(.grouped).environment(store).frame(width: 609, height: 330))
+        let notifyWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 609, height: 330), styleMask: [.titled], backing: .buffered, defer: false)
         notifyWindow.contentView = notifyHost
         notifyWindow.orderFront(nil)
         let notify = await capture(notifyHost, "notify", dark: false, window: notifyWindow)

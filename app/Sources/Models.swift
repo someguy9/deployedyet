@@ -405,12 +405,45 @@ enum BuildEstimate {
     /// `resumedAt`: when it went back to building after waiting for approval, which GitHub's start doesn't move for.
     static func phase(_ deploy: Deploy, typical: TimeInterval?, at now: Date, resumedAt: Date? = nil) -> Phase? {
         guard deploy.state == .building, let typical, let started = deploy.startedAt else { return nil }
-        let elapsed = max(0, now.timeIntervalSince(max(started, resumedAt ?? started)))
-        let left = typical - elapsed
+        let left = typical - since(started, at: now, resumedAt: resumedAt)
         if left >= 10 { return .left(left) }
         let over = -left
         if over > typical * 0.5 && over >= 30 { return .overdue(usual: typical) }
         return .almostDone
+    }
+
+    /// A build that hung (queued behind a concurrency limit, waiting for a runner, never finishing), for its one
+    /// notification. With a usual time: 2x it and at least 10 minutes over, counted like `phase`. Without one, or
+    /// before the build has started: 30 minutes since it was created. Both count from a resume after approval.
+    struct Stuck: Equatable {
+        let elapsed: TimeInterval
+        /// The median it's measured against; nil on the 30-minute rule.
+        let usual: TimeInterval?
+        /// No build start yet: it never left the queue.
+        let queued: Bool
+
+        /// "Building 14m, usually 2m." / "Building 32m." / "Queued for 32m."
+        var text: String {
+            if queued { return "Queued for \(short(elapsed))." }
+            return usual.map { "Building \(short(elapsed)), usually \(short($0))." } ?? "Building \(short(elapsed))."
+        }
+    }
+
+    static let stuckWithoutEstimate: TimeInterval = 30 * 60
+
+    static func stuck(_ deploy: Deploy, typical: TimeInterval?, at now: Date, resumedAt: Date? = nil) -> Stuck? {
+        guard deploy.state == .building else { return nil }
+        if let typical, let started = deploy.startedAt {
+            let elapsed = since(started, at: now, resumedAt: resumedAt)
+            return elapsed >= max(2 * typical, typical + 600) ? Stuck(elapsed: elapsed, usual: typical, queued: false) : nil
+        }
+        let elapsed = since(deploy.createdAt, at: now, resumedAt: resumedAt)
+        return elapsed >= stuckWithoutEstimate ? Stuck(elapsed: elapsed, usual: nil, queued: deploy.startedAt == nil) : nil
+    }
+
+    /// Time since `start`, or since it went back to building after an approval wait when that's later.
+    private static func since(_ start: Date, at now: Date, resumedAt: Date?) -> TimeInterval {
+        max(0, now.timeIntervalSince(max(start, resumedAt ?? start)))
     }
 
     /// The row's text after "building 1:23 · ".
@@ -440,9 +473,11 @@ enum BuildEstimate {
         }
     }
 
-    /// "40s" in 10s steps under a minute, whole minutes above.
+    /// "40s" in 10s steps under a minute, whole minutes above, hours and minutes past an hour ("1h 20m").
     private static func short(_ time: TimeInterval) -> String {
-        time < 55 ? "\(tens(time))s" : "\(minutes(time))m"
+        if time < 55 { return "\(tens(time))s" }
+        let m = minutes(time)
+        return m < 60 ? "\(m)m" : m % 60 == 0 ? "\(m / 60)h" : "\(m / 60)h \(m % 60)m"
     }
 
     private static func spoken(_ time: TimeInterval) -> String {

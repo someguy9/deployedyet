@@ -62,6 +62,9 @@ final class Store {
         if notifyApproval != oldValue { Analytics.shared.capture(.settingChanged(.notifyApproval, notifyApproval)) }
     } }
     var notifyTokenExpiry: Bool { didSet { UserDefaults.standard.set(notifyTokenExpiry, forKey: "notifyTokenExpiry") } }
+    var notifyStuck: Bool { didSet { UserDefaults.standard.set(notifyStuck, forKey: "notifyStuck") } }
+    /// Deploys already notified as stuck, kept on disk so a relaunch mid-build stays quiet. Pruned to deploys in view.
+    private var stuckNotified: Set<String> { didSet { save(stuckNotified, "stuckNotified") } }
     /// The account Settings should show next (a token warning or notification asked for it). Settings clears it.
     var settingsAccount: UUID?
     var watched: Set<String> = []
@@ -140,6 +143,8 @@ final class Store {
         notifyReady = UserDefaults.standard.object(forKey: "notifyReady") as? Bool ?? true
         notifyApproval = UserDefaults.standard.object(forKey: "notifyApproval") as? Bool ?? true
         notifyTokenExpiry = UserDefaults.standard.object(forKey: "notifyTokenExpiry") as? Bool ?? true
+        notifyStuck = UserDefaults.standard.object(forKey: "notifyStuck") as? Bool ?? true
+        stuckNotified = Self.load("stuckNotified") ?? []
         // "colorIcon" was the old on/off switch: on meant always; off gets the new default, automatic.
         iconColor = UserDefaults.standard.string(forKey: "iconColor").flatMap(IconColor.init)
             ?? (UserDefaults.standard.bool(forKey: "colorIcon") ? .always : .automatic)
@@ -380,6 +385,7 @@ final class Store {
         let full = full || lastFull.map { Date.now.timeIntervalSince($0) > 600 } ?? true
         let quick = !full && (lastPicked.map { Date.now.timeIntervalSince($0) < 55 } ?? false)
         var all: [Project] = []
+        var fresh: Set<String> = [] // projects a provider returned this pass, not carried from the last one or the disk cache
         var anyThrew = false
         let snapshot = accounts
         let versions = credentialVersions
@@ -430,6 +436,7 @@ final class Store {
                 }
                 let failed = Set(result.unreachable.map(\.id))
                 all += result.projects
+                fresh.formUnion(result.projects.map(\.id))
                 if result.rateLimited { all += mine }
                 // Last known for teams we didn't ask or that blipped; the dedupe below keeps fresh copies first.
                 all += mine.filter { p in failed.contains(p.teamID) || (teams.map { !$0.contains(p.teamID) } ?? false) }
@@ -479,6 +486,7 @@ final class Store {
         learnBuildTimes()
         Self.writeCache(projects, successfulChecks: lastSuccessfulChecks)
         notifyFinished()
+        checkStuck(fresh: fresh)
         updateWobble()
         if full { Task { await checkTokens() } }
     }
@@ -739,6 +747,34 @@ final class Store {
         watched.formIntersection(nowSeen.keys) // drop watches on deploys that fell out of view
     }
 
+    /// One notification per build that's stuck (BuildEstimate.stuck), watched or not. Only for projects a provider
+    /// returned this pass: a build the disk cache or an unreadable account still calls building says nothing about now.
+    /// A finish still notifies as usual.
+    private func checkStuck(fresh: Set<String>, at now: Date = .now) {
+        var notified = stuckNotified.intersection(projects.flatMap(\.latest).map(\.id))
+        if notifyStuck {
+            for project in projects where selected.contains(project.id) && fresh.contains(project.id) {
+                for deploy in tracked(project) where !notified.contains(deploy.id) {
+                    guard let stuck = BuildEstimate.stuck(deploy, typical: typicalBuildTime(project.id), at: now,
+                                                          resumedAt: resumedAt[deploy.id]) else { continue }
+                    notified.insert(deploy.id)
+                    postStuck(deploy, stuck)
+                }
+            }
+        }
+        if notified != stuckNotified { stuckNotified = notified }
+    }
+
+    private func postStuck(_ deploy: Deploy, _ stuck: BuildEstimate.Stuck) {
+        let content = UNMutableNotificationContent()
+        content.title = "\(deploy.projectName) is taking longer than usual"
+        content.body = [stuck.text, DeployNotification.about(deploy)].filter { !$0.isEmpty }.joined(separator: "\n")
+        content.threadIdentifier = deploy.projectID
+        content.userInfo = DeployNotification.userInfo(for: deploy) // clicking opens the deploy; no buttons
+        // Its own id: the finish posts under the deploy's id and shouldn't replace or be replaced by this.
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "stuck-\(deploy.id)", content: content, trigger: nil))
+    }
+
     /// Settings changes swap which deploys are tracked; don't notify about the swap.
     private func forgetSeen() {
         seen = [:]
@@ -792,12 +828,8 @@ final class Store {
         // The menu's voice ("Yep. All deployed."): a light touch on good news, the next step on bad news.
         content.subtitle = deploy.state == .failed ? "Build failed. Click to see why."
             : deploy.state == .waiting ? "Waiting for your approval." : "Yep, it's live."
-        // Commit subject when there is one; wrangler and manual redeploys have none, so say where it went instead.
-        let subject = deploy.message?.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces) ?? ""
-        // GitHub runs have no preview/production target, only branches, so name the target for the others alone.
-        let target = deploy.provider == .github ? nil : deploy.isProduction ? "production" : "preview"
-        let place = [deploy.branch, target].compactMap { $0 }.joined(separator: " · ")
-        let about = subject.isEmpty ? place : subject
+        let place = DeployNotification.place(deploy)
+        let about = DeployNotification.about(deploy)
         // Why it failed comes first, so the notification alone says what broke.
         let why = deploy.state == .failed ? deploy.failureDetail?.nilIfEmpty : nil
         content.body = deploy.state == .waiting ? deploy.waitingDetail ?? place
@@ -862,6 +894,18 @@ enum DeployNotification {
         case .ready where deploy.siteURL?.scheme == "https": liveCategory
         default: nil
         }
+    }
+
+    /// "main · production". GitHub runs have no preview/production target, only branches, so only the others name it.
+    static func place(_ deploy: Deploy) -> String {
+        let target = deploy.provider == .github ? nil : deploy.isProduction ? "production" : "preview"
+        return [deploy.branch, target].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The commit subject when there is one; wrangler and manual redeploys have none, so where it went instead.
+    static func about(_ deploy: Deploy) -> String {
+        let subject = deploy.message?.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces) ?? ""
+        return subject.isEmpty ? place(deploy) : subject
     }
 
     static func userInfo(for deploy: Deploy) -> [String: String] {
