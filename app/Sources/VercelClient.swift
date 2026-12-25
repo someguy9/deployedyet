@@ -118,14 +118,19 @@ struct VercelClient: ProviderClient {
     // ponytail: a keyword heuristic, not a parser per framework. Add a pattern when a common tool's line is missed.
     static func firstErrorLine(_ lines: [String]) -> String? {
         let clean = lines.map { tidy($0, limit: .max) } // match on the whole line, cap what is shown
-        let noise = #/(?i)^npm (err!|error)|\bwarn(ing)?s?\b|elifecycle|exited with \d+|exited \(\d+\)|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
+        // Code frames (`>  8 |     <Alert ...`) quote source, not the error.
+        let noise = #/(?i)^npm (err!|error)|^>?\s*\d+ \||elifecycle|exited with \d+|exited \(\d+\)|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build failed with \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
+        // A warning that mentions an error isn't one, but a compiler error about a "warning" type still is.
+        let warning = #/(?i)\bwarn(ing)?s?\b/#
+        let compilerError = #/(?i)^type error:|\berror ts\(?\d+|\berror\[e\d+\]/#
         for (i, line) in clean.enumerated() {
             if line.contains(#/(?i)^error during build:?$/#) {
                 if let next = clean[(i + 1)...].first(where: { !$0.isEmpty }), !next.contains(noise) { return tidy(next) }
                 continue
             }
             // "error" as a word of its own: not /error (a route), error.astro, @acme/error-tracking or "errors".
-            if line.contains(#/(?i)(^|[^\/@.\w-])error(?![\w\/.-])|module not found/#) && !line.contains(noise) { return tidy(line) }
+            if line.contains(#/(?i)(^|[^\/@.\w-])error(?![\w\/.-])|module not found/#) && !line.contains(noise)
+                && (line.contains(compilerError) || !line.contains(warning)) { return tidy(line) }
         }
         return nil
     }

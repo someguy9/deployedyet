@@ -114,6 +114,15 @@ struct ReadError: Error {}
         check(pick(warned) == "Type error: Argument of type 'number' is not assignable to parameter of type 'string'.", "Sentry, ESLint and Astro warnings and Turbo's summary skipped: \(pick(warned) ?? "nil")")
         check(pick(["src/components/error-boundary.tsx compiled", "console.error is deprecated here", "Compiled error-free in 2s"]) == nil, "error-boundary, console.error and error-free aren't errors")
 
+        let variant = ["Failed to compile.", "./components/status.tsx:8:20",
+                       "Type error: Type '\"warning\"' is not assignable to type '\"default\" | \"destructive\"'.", "",
+                       "   6 | export function Status({ error }: Props) {", ">  8 |     <Alert variant={error ? \"destructive\" : \"warning\"}>"]
+        check(pick(variant) == "Type error: Type '\"warning\"' is not assignable to type '\"default\" | \"destructive\"'.", "a type error about a \"warning\" variant still wins, code frames never: \(pick(variant) ?? "nil")")
+        check(pick(["   6 | export function Status({ error }: Props) {", "src/log.ts(3,5): error TS2339: Property 'warn' does not exist on type 'Logger'."])
+              == "src/log.ts(3,5): error TS2339: Property 'warn' does not exist on type 'Logger'.", "tsc error about warn kept, code frame skipped")
+        let turbopack = ["Error: Turbopack build failed with 1 errors:", "./app/page.tsx:1:1", "Module not found: Can't resolve 'chart.js'"]
+        check(pick(turbopack) == "Module not found: Can't resolve 'chart.js'", "Turbopack's summary skipped: \(pick(turbopack) ?? "nil")")
+
         // MARK: the events response as Vercel sends it with direction=backward: newest first, ANSI in text, an odd event
         let wire = Data("""
         [{"created":3,"type":"stderr","serial":"3","text":"Error: [BUILD_UTILS_SPAWN_1] Command \\"npm run build\\" exited with 1"},
