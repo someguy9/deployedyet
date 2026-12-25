@@ -1,5 +1,12 @@
 [
   {
+    "tag_name": "v0.1.24",
+    "published_at": "2026-12-25T20:07:58Z",
+    "body": "## What's new\n\n- **Failed Vercel deploys say what broke.** The row, the failure notification and search now show the first error line from the build log, like `src/pages/pricing.astro:12:40 - error astro: expected `,` but instead found `plans`` or `Type error: Type 'string' is not assignable to type 'number'.` When the log has no clear error line, you get Vercel's own error message (such as `Command \"npm run build\" exited with 1`). Domain assignment failures keep their existing message.\n- It reads the last 200 build log lines, only for the newest three failed deploys per team from the last week, once per deploy. Only the one line is kept, on your Mac. No new token permission is needed.\n\nFull change: https://github.com/someguy9/deployedyet/pull/39\n",
+    "draft": false,
+    "prerelease": false
+  },
+  {
     "tag_name": "v0.1.23",
     "published_at": "2026-12-22T19:48:33Z",
     "body": "## What's new\n\n- **Hear about a stuck build.** A build that hangs, like a deploy queued behind a concurrency limit, a GitHub run waiting for a runner or a build that never finishes, now sends one notification: \"api is taking longer than usual\", with \"Building 14m, usually 2m.\" or \"Queued for 32m.\" It fires when a build runs twice its usual time and at least 10 minutes over, or after 30 minutes if the project has no usual time yet. You get one per build, even if the app restarts. Its normal finished or failed notification still arrives, and the stuck notice is cleared once a check sees the build stop. Clicking it opens the deploy. Turn it off with the new \"A build is stuck\" toggle in Settings → General. No new permissions or network calls.\n- **Long times read in hours.** Build estimates past an hour read \"1h 20m\" instead of \"80m\".\n\n**Full changelog:** https://github.com/someguy9/deployedyet/compare/v0.1.22...v0.1.23\n",
