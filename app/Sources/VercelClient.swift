@@ -118,7 +118,7 @@ struct VercelClient: ProviderClient {
     // ponytail: a keyword heuristic, not a parser per framework. Add a pattern when a common tool's line is missed.
     static func firstErrorLine(_ lines: [String]) -> String? {
         let clean = lines.map { tidy($0, limit: .max) } // match on the whole line, cap what is shown
-        let noise = #/(?i)^(npm (err!|error)|warn)|elifecycle|exited with \d+|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
+        let noise = #/(?i)^npm (err!|error)|\bwarn(ing)?s?\b|elifecycle|exited with \d+|exited \(\d+\)|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
         for (i, line) in clean.enumerated() {
             if line.contains(#/(?i)^error during build:?$/#) {
                 if let next = clean[(i + 1)...].first(where: { !$0.isEmpty }), !next.contains(noise) { return tidy(next) }

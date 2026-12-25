@@ -106,6 +106,14 @@ struct ReadError: Error {}
               && pick(["error TS2322: Type 'x'"]) != nil && pick(["src/errorBoundary.tsx compiled", "errorCount=0", "x.error.log"]) == nil,
               "ERROR, FATAL ERROR: and error TS match; errorBoundary, errorCount and .error.log don't")
 
+        // A warning that mentions error, wherever "warn" sits in the line, isn't the error.
+        let warned = ["[@sentry/nextjs] It seems like you don't have a global error handler set up. It is recommended that you add a 'global-error.js' file (you can suppress this warning by setting SENTRY_SUPPRESS_GLOBAL_ERROR_HANDLER_FILE_WARNING=1)",
+                      "./app/page.tsx", "12:6  Warning: React Hook useEffect has a missing dependency: 'error'.", "12:00:01 [WARN] [vite] error overlay disabled",
+                      "web:build: ERROR: command finished with error: command (/vercel/path0/apps/web) exited (2)",
+                      "Type error: Argument of type 'number' is not assignable to parameter of type 'string'."]
+        check(pick(warned) == "Type error: Argument of type 'number' is not assignable to parameter of type 'string'.", "Sentry, ESLint and Astro warnings and Turbo's summary skipped: \(pick(warned) ?? "nil")")
+        check(pick(["src/components/error-boundary.tsx compiled", "console.error is deprecated here", "Compiled error-free in 2s"]) == nil, "error-boundary, console.error and error-free aren't errors")
+
         // MARK: the events response as Vercel sends it with direction=backward: newest first, ANSI in text, an odd event
         let wire = Data("""
         [{"created":3,"type":"stderr","serial":"3","text":"Error: [BUILD_UTILS_SPAWN_1] Command \\"npm run build\\" exited with 1"},
