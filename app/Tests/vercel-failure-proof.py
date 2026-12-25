@@ -126,6 +126,9 @@ struct ReadError: Error {}
         check(pick(["Module not found: Can't resolve './warning'"]) == "Module not found: Can't resolve './warning'"
               && pick(["Error: Failed to collect page data for /warnings"]) == "Error: Failed to collect page data for /warnings",
               "a path or route named warning doesn't make an error a warning")
+        check(pick(["Type error: Type '{ cols: number; }' is not assignable to type '{ cols: 1 | 2 | 3; }'."]) != nil
+              && pick(["web:build: src/a.ts(3,5): error TS2322: Type '{ v: 1 | 2; }' is not assignable to type 'Props'."]) != nil,
+              "a number union inside a type isn't a code frame")
         let turbopack = ["Error: Turbopack build failed with 1 errors:", "./app/page.tsx:1:1", "Module not found: Can't resolve 'chart.js'"]
         check(pick(turbopack) == "Module not found: Can't resolve 'chart.js'", "Turbopack's summary skipped: \(pick(turbopack) ?? "nil")")
 
