@@ -20,7 +20,7 @@ export const providers: Provider[] = [
     id: "vercel",
     name: "Vercel",
     tint: "currentColor",
-    tracks: "Production and preview deploys for each team, with the branch, commit, build time and reported domain-assignment error messages or codes.",
+    tracks: "Production and preview deploys for each team, with the branch, commit and build time. A failed row shows the first error line from its build log, or Vercel’s error message when the log has none, or the domain-assignment error.",
     token: "Make one per team and give it an expiry date. Vercel doesn’t do read-only tokens yet, but the app never writes anything.",
     tokenUrl: "https://vercel.com/account/tokens",
   },
@@ -153,7 +153,7 @@ export const providerPages: ProviderPage[] = [
     points: [
       { head: "Production and preview deploys", body: "Every project you pick, with the branch, the short commit, how long it took to build and when it shipped. Building rows show a live timer and about how long is left." },
       { head: "All your teams in one list", body: "Add a token for each Vercel team and their projects end up in the same menu, newest and broken first." },
-      { head: "Failures you can act on", body: "When Vercel reports why a build or domain assignment failed, the message or code shows in the row. Click it to open that deployment on Vercel." },
+      { head: "Failures you can act on", body: "A failed build shows the first error line from its log, like a type error with its file and line, in the row and in the notification. No error line in the log? It shows Vercel’s own error message, and a failed domain assignment shows its message or code. Click the row to open that deployment on Vercel." },
       { head: "A notification when it matters", body: "You get one when a deploy fails, when a production deploy goes live and when a build sits stuck in the queue or runs far past its usual time. Click the bell on a building row to hear about just that one." },
       { head: "Quiet previews", body: "If one repo builds previews all day, right-click it and stop tracking its previews. Production keeps showing." },
       { head: "Checks right after you push", body: "Turn on “Check right after I push” and point it at your repos folder. It checks every 5 seconds for a minute after each push, so the ? shows up fast." },
@@ -168,6 +168,7 @@ export const providerPages: ProviderPage[] = [
       { q: "Does it show preview deploys?", a: "Yes. Previews are tracked by default, and you can turn them off for any project by right-clicking it in the menu." },
       { q: "Can I track more than one Vercel team?", a: "Yes. Add one token per team. Every team’s projects end up in the same list, and you can collapse each group in Settings." },
       { q: "How often does it check Vercel?", a: "Every 5 seconds while something is building and once a minute otherwise. If Vercel rate limits it, it backs off, and it catches up when your Mac wakes." },
+      { q: "Can I see why a Vercel build failed?", a: "Yes. For the newest three failed deploys per team from the last week, the app reads the last 200 lines of the build log once and shows the first line that names an error, in the row and in the failure notification. When the log has no such line, it shows Vercel’s error message instead. Only that line is kept, on your Mac; the log is read from api.vercel.com and goes nowhere else." },
     ],
   },
   {
