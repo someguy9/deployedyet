@@ -26,6 +26,8 @@ Token expiry (where each provider reports it, the 12-hour read limit, the 7-day 
 
 A failed GitHub Actions deploy reads its attempt's jobs (`/actions/runs/{id}/attempts/{n}/jobs`) to name the failing job and step: newest 3 failed runs per repo from the last 7 days, cached per attempt for the session, a failed read retried after 10 minutes and never marking the repo unreachable. Checked by `app/Tests/github-failure-proof.py`; `app/Tests/github-failure-capture.py` renders it.
 
+A failed Vercel deploy shows the first error line of its build log, else Vercel's error message (newest 3 per team, last 7 days, cached per deploy for the session, failed reads retried after 10 minutes): [docs/failure-details.md](docs/failure-details.md).
+
 `DeployState` is cached on disk by raw value: never renumber it. `.waiting` (4, a GitHub run held for approval) sorts between ready and building by severity, never polls at 5s and never wobbles the icon; its rules are checked by `app/Tests/waiting-proof.py`.
 
 ## Releasing
