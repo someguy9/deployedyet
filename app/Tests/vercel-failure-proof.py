@@ -89,6 +89,35 @@ struct ReadError: Error {}
         check(pick(npm) == nil, "only summaries and npm lifecycle noise: no line (\(pick(npm) ?? "nil"))")
         check(pick(["warning: no-error-on-unmatched-pattern is deprecated", "WARN deprecated eslint@8: error formatter changed"]) == nil, "warnings that mention error are skipped")
         check(pick([]) == nil && pick(["Build Completed in /vercel/output [12s]"]) == nil, "no error line in the log: nil")
+        // "error" inside a route, file or package name isn't an error line (and an Info: line isn't either).
+        let astroRoute = ["\u{2502} src/pages/error.astro", "  \u{2514}\u{2500} /error/index.html (+2ms)", "Completed in 1.2s.",
+                          "Error: No Output Directory named \"dist\" found after the Build completed."]
+        check(pick(astroRoute) == "Error: No Output Directory named \"dist\" found after the Build completed.", "an /error route isn't the error: \(pick(astroRoute) ?? "nil")")
+        let nextRoute = ["Route (app)", "\u{251C} \u{25CB} /error", "\u{251C} \u{25CB} /error-boundary", "\u{2514} \u{25CB} /errors",
+                         "Error: The file \"/vercel/path0/.next/routes-manifest.json\" couldn't be found."]
+        check(pick(nextRoute) == "Error: The file \".next/routes-manifest.json\" couldn't be found.", "Next.js /error routes skipped: \(pick(nextRoute) ?? "nil")")
+        let turbo = ["\u{2022} Packages in scope: @acme/web, @acme/error-tracking", "\u{2022} Running build in 2 packages",
+                     "@acme/web:build: src/index.ts(4,1): error TS2304: Cannot find name 'track'."]
+        check(pick(turbo) == "@acme/web:build: src/index.ts(4,1): error TS2304: Cannot find name 'track'.", "a package named error-tracking skipped: \(pick(turbo) ?? "nil")")
+        let sentry = ["[@sentry/nextjs - Node.js] Info: Sending error and performance data to Sentry", "Failed to compile.",
+                      "Type error: Property 'id' does not exist on type 'User'."]
+        check(pick(sentry) == "Type error: Property 'id' does not exist on type 'User'.", "an Info: line about errors skipped: \(pick(sentry) ?? "nil")")
+        check(pick(["ERROR  Nuxt Build Error: [vite]: Rollup failed"]) != nil && pick(["FATAL ERROR: Reached heap limit Allocation failed"]) != nil
+              && pick(["error TS2322: Type 'x'"]) != nil && pick(["src/errorBoundary.tsx compiled", "errorCount=0", "x.error.log"]) == nil,
+              "ERROR, FATAL ERROR: and error TS match; errorBoundary, errorCount and .error.log don't")
+
+        // MARK: the events response as Vercel sends it with direction=backward: newest first, ANSI in text, an odd event
+        let wire = Data("""
+        [{"created":3,"type":"stderr","serial":"3","text":"Error: [BUILD_UTILS_SPAWN_1] Command \\"npm run build\\" exited with 1"},
+         {"created":2,"type":"stdout","serial":"2","text":"src/b.ts(2,1): error TS2304: Cannot find name 'b'."},
+         {"created":2,"type":"delimiter","serial":"2b","text":{"odd":true}},
+         {"created":1,"type":"stdout","serial":"1","text":"\\u001b[96msrc/a.ts\\u001b[0m(1,1): error TS2304: Cannot find name 'a'."},
+         {"created":0,"type":"command","serial":"0"}]
+        """.utf8)
+        let lines = VercelClient.chronological(try JSONDecoder().decode([Lossy<VEvent>].self, from: wire))
+        check(lines.count == 3 && lines.last?.hasPrefix("Error: [BUILD_UTILS") == true, "events decode newest-first to oldest-first lines; an odd event is skipped (\(lines.count))")
+        check(pick(lines) == "src/a.ts(1,1): error TS2304: Cannot find name 'a'.", "the first error in time wins, not the last: \(pick(lines) ?? "nil")")
+
         let long = "src/lib/" + String(repeating: "very-long-module-name/", count: 10) + "index.ts:1:1 - error TS1005: ';' expected."
         let capped = pick(["   \(long)   "]) ?? ""
         check(capped.count == 160 && capped.hasSuffix("…") && capped.hasPrefix("src/lib/very-long"), "capped at 160 characters with an ellipsis (\(capped.count))")

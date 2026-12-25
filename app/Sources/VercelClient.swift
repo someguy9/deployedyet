@@ -45,9 +45,9 @@ struct VercelClient: ProviderClient {
             // `Command "npm run build" exited with 1`. So one call for most failures, and the deployment itself only
             // when the log has no error line (install or setup failures, plan limits).
             let failures = await Self.failureDetails(out.flatMap(\.deployments)) { id in
-                let events: [VEvent] = try await get("/v3/deployments/\(id)/events",
-                                                     ["teamId": team.id, "builds": "1", "direction": "backward", "limit": "200"])
-                return events.reversed().compactMap(\.text) // newest first on the wire
+                let events: [Lossy<VEvent>] = try await get("/v3/deployments/\(id)/events",
+                                                            ["teamId": team.id, "builds": "1", "direction": "backward", "limit": "200"])
+                return Self.chronological(events)
             } error: { id in
                 let d: VDeploymentError = try await get("/v13/deployments/\(id)", ["teamId": team.id])
                 return d.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? d.errorCode?.nilIfEmpty
@@ -106,19 +106,26 @@ struct VercelClient: ProviderClient {
         return details
     }
 
+    /// Log lines oldest first. `direction=backward` sends the newest first (checked on a real failed deploy: the
+    /// closing `Error: Command "npm run build" exited with 1` comes first, serials descending). An odd event is skipped.
+    fileprivate static func chronological(_ events: [Lossy<VEvent>]) -> [String] {
+        events.reversed().compactMap { $0.value?.text }
+    }
+
     /// The first line in a build log (oldest first) that names an error, tidied, or nil. Skips the lines that only
     /// say a build failed (`- 25 errors`, `Error: Command "npm run build" exited with 1`, `Failed to compile.`) and
     /// npm's lifecycle noise. `error during build:` (Vite) puts the error on the next line, so that line counts.
     // ponytail: a keyword heuristic, not a parser per framework. Add a pattern when a common tool's line is missed.
     static func firstErrorLine(_ lines: [String]) -> String? {
         let clean = lines.map { tidy($0, limit: .max) } // match on the whole line, cap what is shown
-        let noise = #/(?i)^(npm (err!|error)|warn)|elifecycle|exited with \d+|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build error occurred|failed to compile|^error:?$/#
+        let noise = #/(?i)^(npm (err!|error)|warn)|elifecycle|exited with \d+|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
         for (i, line) in clean.enumerated() {
             if line.contains(#/(?i)^error during build:?$/#) {
                 if let next = clean[(i + 1)...].first(where: { !$0.isEmpty }), !next.contains(noise) { return tidy(next) }
                 continue
             }
-            if line.contains(#/(?i)\berror\b|module not found/#) && !line.contains(noise) { return tidy(line) }
+            // "error" as a word of its own: not /error (a route), error.astro, @acme/error-tracking or "errors".
+            if line.contains(#/(?i)(^|[^\/@.\w-])error(?![\w\/.-])|module not found/#) && !line.contains(noise) { return tidy(line) }
         }
         return nil
     }
