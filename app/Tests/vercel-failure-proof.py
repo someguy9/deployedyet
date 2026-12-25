@@ -120,6 +120,12 @@ struct ReadError: Error {}
         check(pick(variant) == "Type error: Type '\"warning\"' is not assignable to type '\"default\" | \"destructive\"'.", "a type error about a \"warning\" variant still wins, code frames never: \(pick(variant) ?? "nil")")
         check(pick(["   6 | export function Status({ error }: Props) {", "src/log.ts(3,5): error TS2339: Property 'warn' does not exist on type 'Logger'."])
               == "src/log.ts(3,5): error TS2339: Property 'warn' does not exist on type 'Logger'.", "tsc error about warn kept, code frame skipped")
+        let prefixed = variant.map { $0.isEmpty ? $0 : "web:build: \($0)" }
+        check(pick(prefixed) == "web:build: Type error: Type '\"warning\"' is not assignable to type '\"default\" | \"destructive\"'.", "the same with Turborepo's task prefix: \(pick(prefixed) ?? "nil")")
+        check(pick([">  4 |   if (error) throw error", "web:build:  12 |   return { data, error }"]) == nil, "code frames quoting error, marked or prefixed, are skipped")
+        check(pick(["Module not found: Can't resolve './warning'"]) == "Module not found: Can't resolve './warning'"
+              && pick(["Error: Failed to collect page data for /warnings"]) == "Error: Failed to collect page data for /warnings",
+              "a path or route named warning doesn't make an error a warning")
         let turbopack = ["Error: Turbopack build failed with 1 errors:", "./app/page.tsx:1:1", "Module not found: Can't resolve 'chart.js'"]
         check(pick(turbopack) == "Module not found: Can't resolve 'chart.js'", "Turbopack's summary skipped: \(pick(turbopack) ?? "nil")")
 

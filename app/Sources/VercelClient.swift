@@ -118,11 +118,11 @@ struct VercelClient: ProviderClient {
     // ponytail: a keyword heuristic, not a parser per framework. Add a pattern when a common tool's line is missed.
     static func firstErrorLine(_ lines: [String]) -> String? {
         let clean = lines.map { tidy($0, limit: .max) } // match on the whole line, cap what is shown
-        // Code frames (`>  8 |     <Alert ...`) quote source, not the error.
-        let noise = #/(?i)^npm (err!|error)|^>?\s*\d+ \||elifecycle|exited with \d+|exited \(\d+\)|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build failed with \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
+        // Code frames (`>  8 |     <Alert ...`) quote source, not the error. `(^|: )` also takes Turborepo's `web:build: ` prefix.
+        let noise = #/(?i)^npm (err!|error)|(^|: )>?\s*\d+ \||elifecycle|exited with \d+|exited \(\d+\)|exit code \d+|^-?\s*\d+ errors?$|^found \d+ errors?|build failed with \d+ errors?|build error occurred|failed to compile|^error:?$|\binfo:/#
         // A warning that mentions an error isn't one, but a compiler error about a "warning" type still is.
-        let warning = #/(?i)\bwarn(ing)?s?\b/#
-        let compilerError = #/(?i)^type error:|\berror ts\(?\d+|\berror\[e\d+\]/#
+        let warning = #/(?i)(^|[^\/@.\w-])warn(ing)?s?(?![\w\/.-])/#
+        let compilerError = #/(?i)(^|: )type error:|\berror ts\(?\d+|\berror\[e\d+\]/#
         for (i, line) in clean.enumerated() {
             if line.contains(#/(?i)^error during build:?$/#) {
                 if let next = clean[(i + 1)...].first(where: { !$0.isEmpty }), !next.contains(noise) { return tidy(next) }
