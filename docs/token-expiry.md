@@ -11,6 +11,7 @@ No provider needs a new token permission for this.
 | GitHub | `github-authentication-token-expiration` header on every authenticated response, like `2026-12-24 19:07:53 UTC` (an offset such as `-0800` also parses). Absent when the token never expires. | None: `getJSON` notes it from calls already made (`TokenExpiry.noteGitHub`), per token, in memory. |
 | Vercel | `GET /v5/user/tokens/current` → `token.expiresAt`, milliseconds, sent as a number or a numeric string. Missing means no expiry. | One call |
 | Cloudflare | `GET /user/tokens/verify` → `result.expires_on`. Account-owned tokens (`cfat_`) fail that one, so it falls back to `/accounts/{id}/tokens/verify` for the account's first Cloudflare account. `status: expired` without a date is unknown. | One or two calls |
+| Fly.io | Not reported by the API (the expiry sits inside the macaroon), so `FlyClient.tokenExpiry` returns unknown without a request and nothing is shown. | None |
 
 A failed read is "unknown": it keeps the stored date, shows no error and never marks anything unreachable. A garbage GitHub header is also unknown, not "no expiry".
 

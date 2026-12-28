@@ -2,13 +2,14 @@ import os
 import SwiftUI
 
 enum Provider: String, Codable, CaseIterable {
-    case vercel, cloudflare, github
+    case vercel, cloudflare, github, fly
 
     var name: String {
         switch self {
         case .vercel: "Vercel"
         case .cloudflare: "Cloudflare"
         case .github: "GitHub Actions"
+        case .fly: "Fly.io"
         }
     }
 
@@ -20,6 +21,8 @@ enum Provider: String, Codable, CaseIterable {
         case .vercel: .primary
         case .cloudflare: Color(red: 0.953, green: 0.502, blue: 0.125) // #F38020
         case .github: Color(red: 0.165, green: 0.518, blue: 0.996) // #2088FF, Actions blue
+        // Simple Icons lists #24175B, a navy that vanishes on a dark menu; violet reads on both.
+        case .fly: Color(red: 0.545, green: 0.361, blue: 0.965) // #8B5CF6
         }
     }
 
@@ -28,6 +31,7 @@ enum Provider: String, Codable, CaseIterable {
         case .vercel: "Deployments and previews for every team"
         case .cloudflare: "Workers and Pages across all accounts"
         case .github: "Workflow runs for anything that deploys from CI"
+        case .fly: "Releases for every app in your organizations"
         }
     }
 
@@ -36,6 +40,7 @@ enum Provider: String, Codable, CaseIterable {
         case .vercel: URL(string: "https://vercel.com/account/tokens")!
         case .cloudflare: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!
         case .github: URL(string: "https://github.com/settings/personal-access-tokens/new")!
+        case .fly: URL(string: "https://fly.io/docs/flyctl/tokens-create-readonly/")!
         }
     }
 
@@ -45,17 +50,29 @@ enum Provider: String, Codable, CaseIterable {
         case .vercel: "Vercel tokens can't be read-only yet, so scope each one to a single team and give it an expiration. Add one token per team; Deployed Yet? only ever reads."
         case .cloudflare: "Create a custom token with Account Settings: Read, Workers Scripts: Read, Workers Builds Configuration: Read (for git builds) and Cloudflare Pages: Read, for all accounts you want to watch."
         case .github: "Create a fine-grained token with Actions: Read and Metadata: Read on the repos you deploy from."
+        case .fly: "Run `fly tokens create readonly <org> --expiry 2160h` in Terminal and paste the whole line it prints. Add one token per organization; Deployed Yet? only ever reads."
         }
     }
 
     /// The company, for "GitHub token for acme": the token is GitHub's, not Actions'.
     var company: String { self == .github ? "GitHub" : name }
 
+    /// What a "team" is called here: Settings says "3 teams", "2 owners".
+    var teamNoun: String {
+        switch self {
+        case .vercel: "team"
+        case .cloudflare: "account"
+        case .github: "owner"
+        case .fly: "organization"
+        }
+    }
+
     var apiHost: String {
         switch self {
         case .vercel: "api.vercel.com"
         case .cloudflare: "api.cloudflare.com"
         case .github: "api.github.com"
+        case .fly: "api.fly.io"
         }
     }
 
@@ -64,11 +81,12 @@ enum Provider: String, Codable, CaseIterable {
         case .vercel: VercelClient(token: token)
         case .cloudflare: CloudflareClient(token: token)
         case .github: GitHubClient(token: token)
+        case .fly: FlyClient(token: token)
         }
     }
 }
 
-/// One per provider. A "team" is a Vercel team or a Cloudflare account.
+/// One per provider. A "team" is a Vercel team, a Cloudflare account, a GitHub owner or a Fly.io organization.
 protocol ProviderClient: Sendable {
     /// `discover`: list every project the token can see (Settings, auto-pick). `teams`: the teams to read
     /// deploys for; Vercel and Cloudflare read all teams when discovering, GitHub only ever reads picked repos.
@@ -86,12 +104,17 @@ struct TeamRef: Hashable, Sendable {
     let name: String
 }
 
-/// Shared GET + decode for provider APIs.
-func getJSON<T: Decodable>(_ base: String, _ path: String, _ query: [String: String], token: String, provider: Provider) async throws -> T {
+/// Shared GET + decode for provider APIs. With a `body`, a JSON POST (Fly.io's GraphQL endpoint, which only reads).
+func getJSON<T: Decodable>(_ base: String, _ path: String, _ query: [String: String], token: String, provider: Provider, body: Data? = nil) async throws -> T {
     var url = URLComponents(string: base + path)!
     if !query.isEmpty { url.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
     var request = URLRequest(url: url.url!)
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    if let body {
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
     let (data, response) = try await URLSession.shared.data(for: request)
     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
         // GitHub answers an exhausted rate limit with 403, not 429; don't call that a bad token.
@@ -104,6 +127,12 @@ func getJSON<T: Decodable>(_ base: String, _ path: String, _ query: [String: Str
         TokenExpiry.noteGitHub(token, header: http.value(forHTTPHeaderField: "github-authentication-token-expiration"))
     }
     return try JSONDecoder().decode(T.self, from: data)
+}
+
+/// Decodes to nil instead of failing the surrounding array.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 /// How the menu bar glyph is colored, in the menu's colors. Automatic only colors what's worth a look:
@@ -346,7 +375,7 @@ struct Deploy: Identifiable, Hashable, Codable {
     let projectURL: URL?
     /// No build phase reported (a `wrangler deploy`): it just appears, already live.
     var isManual = false
-    /// Full commit SHA when the provider knows it.
+    /// Full commit SHA when the provider knows it. Fly.io has no commit, so its release version (`v50`).
     var commit: String?
     /// Provider-reported diagnosis, when available. Older cached deployments omit this field.
     var failureDetail: String?

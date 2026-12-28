@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Token expiry warnings: compile the production code with synthetic data only (never a real token) and check every rule.
 
-Models.swift and the three real provider clients, with every request answered by an in-process URLProtocol (no
+Models.swift and the four real provider clients, with every request answered by an in-process URLProtocol (no
 network), plus Store's checkTokens / notifyExpiring / postTokenExpiry on a stub Store with notifications captured,
 never delivered. Covers: GitHub's expiry header (both forms, missing, garbage) as read by the real getJSON, Vercel's
 expiresAt as a number or a string, Cloudflare's verify (expires_on present, absent, expired; the account endpoint
@@ -300,7 +300,7 @@ with tempfile.TemporaryDirectory(prefix='deployedyet-token-expiry-proof-') as tm
     path = Path(tmp)
     files = {'Proof.swift': main, 'Store.swift': store, 'Fake.swift': fake,
              'Notification.swift': 'import Foundation\nimport UserNotifications\n' + notification}
-    for name in ['Models.swift', 'VercelClient.swift', 'CloudflareClient.swift', 'GitHubClient.swift']:
+    for name in ['Models.swift', 'VercelClient.swift', 'CloudflareClient.swift', 'GitHubClient.swift', 'FlyClient.swift']:
         files[name] = (root / name).read_text()
     for name, text in files.items():
         (path / name).write_text(text)

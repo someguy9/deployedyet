@@ -17,6 +17,12 @@ struct GitHubClient: ProviderClient {
     func suggestedLabel() async throws -> String { fatalError() }
     func tokenExpiry(teams: [String]) async -> Date?? { nil }
 }
+struct FlyClient: ProviderClient {
+    let token: String
+    func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) { fatalError() }
+    func suggestedLabel() async throws -> String { fatalError() }
+    func tokenExpiry(teams: [String]) async -> Date?? { nil }
+}
 '''
 fixture = r'''
 @main struct Proof {

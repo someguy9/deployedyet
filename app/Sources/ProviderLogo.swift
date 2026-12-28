@@ -34,7 +34,7 @@ struct ProviderCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) // as tall as the tallest card in the row
             .padding(14)
             .background(.fill.quaternary.opacity(hovering || selected ? 1 : 0.6), in: .rect(cornerRadius: 10))
             .overlay {
