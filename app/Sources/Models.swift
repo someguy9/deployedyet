@@ -40,7 +40,7 @@ enum Provider: String, Codable, CaseIterable {
         case .vercel: URL(string: "https://vercel.com/account/tokens")!
         case .cloudflare: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!
         case .github: URL(string: "https://github.com/settings/personal-access-tokens/new")!
-        case .fly: URL(string: "https://fly.io/user/personal_access_tokens")!
+        case .fly: URL(string: "https://fly.io/docs/flyctl/tokens-create-readonly/")!
         }
     }
 

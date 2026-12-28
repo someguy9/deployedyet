@@ -46,7 +46,7 @@ export const providers: Provider[] = [
     tint: "#8B5CF6",
     tracks: "Releases for every app in your organizations, with the release version, who released it and how long the rollout took. Fly builds the image before the release exists, so “building” covers the rollout to your machines. A failed release shows flyctl’s error in the row.",
     token: "A read-only token for each organization: run fly tokens create readonly <org> --expiry 2160h and paste the whole line it prints.",
-    tokenUrl: "https://fly.io/user/personal_access_tokens",
+    tokenUrl: "https://fly.io/docs/flyctl/tokens-create-readonly/",
   },
 ];
 

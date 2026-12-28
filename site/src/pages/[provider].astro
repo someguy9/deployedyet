@@ -80,7 +80,7 @@ const apple = "M16.37 12.37c-.03-2.5 2.04-3.7 2.13-3.76-1.16-1.7-2.97-1.93-3.61-
               <span class="tabular grid size-7 shrink-0 place-items-center rounded-full bg-[var(--color-paper-3)] text-sm font-semibold">{i + 1}</span>
               <div class="pt-0.5">
                 <p>{step}</p>
-                {i === 1 && <a href={p.tokenUrl} class="link mt-2 inline-flex items-center gap-1 text-sm text-muted-foreground">Make one on {vendor} <span aria-hidden="true">→</span></a>}
+                {i === 1 && <a href={p.tokenUrl} class="link mt-2 inline-flex items-center gap-1 text-sm text-muted-foreground">{p.id === "fly" ? "How read-only tokens work" : `Make one on ${vendor}`} <span aria-hidden="true">→</span></a>}
               </div>
             </li>
           ))}

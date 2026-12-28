@@ -466,7 +466,7 @@ private struct AddAccountPane: View {
                             // Markdown, so Fly.io's command reads as code; selectable, so it can be copied.
                             Text(LocalizedStringKey(provider.tokenHelp)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
-                            Link("Open \(provider.name) tokens ↗", destination: provider.tokenURL)
+                            Link(provider == .fly ? "How Fly.io read-only tokens work ↗" : "Open \(provider.name) tokens ↗", destination: provider.tokenURL)
                         }
                     }
                     step(2, "Paste it here") {

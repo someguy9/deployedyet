@@ -7,15 +7,24 @@ struct FlyClient: ProviderClient {
 
     // `releases`, not `releasesUnprocessed`: only Release has `metadata` (flyctl's error). Its `inProgress` is deprecated,
     // so not asked for: a removed field would fail the whole query, and `status` says the same.
-    // ponytail: one page of organizations and apps (Fly's default page size); add `after` cursors if an org outgrows it.
+    // ponytail: one page of 200 apps per organization; an org with more is reported unreachable (its picks stay from
+    // the cache, and monitoring says so) rather than silently losing apps. Add `after` cursors if anyone outgrows it.
     static let query = """
-        query { organizations { nodes { slug name type apps { nodes { name hostname \
+        query { organizations { nodes { slug name type apps(first: 200) { pageInfo { hasNextPage } nodes { name hostname \
         releases(first: 5) { nodes { id version status description reason createdAt updatedAt user { name } metadata } } } } } } }
         """
 
     func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) {
         let orgs = try await organizations()
-        return (orgs.filter { discover || teams.contains($0.slug) }.flatMap { $0.projects(account: account) }, [], false)
+        return (orgs.filter { discover || teams.contains($0.slug) }.flatMap { $0.projects(account: account) }, Self.unreachable(orgs, teams: teams), false)
+    }
+
+    /// Picked organizations that didn't come back whole: missing (a GraphQL error nulls the node, or access was lost),
+    /// with no app list, or with more apps than one page. The Store keeps their cached apps and says they couldn't be read.
+    static func unreachable(_ orgs: [FlyOrg], teams: Set<String>) -> [TeamRef] {
+        let whole = Set(orgs.filter { $0.apps?.nodes != nil && $0.apps?.pageInfo?.hasNextPage != true }.map(\.slug))
+        let names = Dictionary(orgs.map { ($0.slug, $0.name) }, uniquingKeysWith: { a, _ in a })
+        return teams.subtracting(whole).sorted().map { TeamRef(id: $0, name: names[$0] ?? $0) }
     }
 
     /// The organization's name. A read-only token's viewer has no name, and it sees one organization; a user token
@@ -68,6 +77,8 @@ struct FlyResponse: Decodable {
 /// A GraphQL connection. A node that doesn't decode is dropped, not the whole list.
 struct Connection<T: Decodable>: Decodable {
     let nodes: [Lossy<T>]?
+    let pageInfo: PageInfo?
+    struct PageInfo: Decodable { let hasNextPage: Bool? }
     var values: [T] { nodes?.compactMap(\.value) ?? [] }
 }
 

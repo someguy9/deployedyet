@@ -10,7 +10,8 @@
 - Use `releases`, not `releasesUnprocessed`: checked live on 2026-12-28, `ReleaseUnprocessed` has no `metadata` (and no `inProgress`), and asking for either fails the whole query with `Field 'metadata' doesn't exist on type 'ReleaseUnprocessed'`. `Release.inProgress` exists but is deprecated, so it isn't asked for; `status` says the same.
 - A bad token answers **HTTP 200** with `{"errors":[{"message":"You must be authenticated to view this.","extensions":{"code":"UNAUTHORIZED"}}],"data":null}`. `FlyResponse.organizations()` maps that to `AppError.http(401, .fly)` (the same "rejected the token" as everywhere). Data next to errors is used. Any other error with no data is a `FlyError` ("Fly.io said: …"), not an auth error, so it's retried like a 5xx. Non-2xx statuses go through `getJSON` as for other providers (429 = rate limited).
 - `viewer` for a read-only token is a nameless `Macaroon`, so the suggested label is the organization's name: the only one, else the `PERSONAL` one, else the first.
-- Pagination: one page of organizations and apps (Fly's default page size). An org with more apps than that would need `after` cursors (`pageInfo { hasNextPage endCursor }`).
+- Pagination: `apps(first: 200)` with `pageInfo { hasNextPage }`. A picked org that comes back missing (a GraphQL error nulls its node, or the token lost access), without an app list, or with `hasNextPage` is returned as unreachable, so the Store keeps its cached apps and monitoring names it, instead of its apps silently vanishing. More than 200 apps in one org would need `after` cursors.
+- Token link: Settings, README and the site link to Fly's `tokens create readonly` docs, not the personal access tokens page, which makes full-access tokens.
 
 ## Mapping
 
