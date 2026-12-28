@@ -1,5 +1,12 @@
 [
   {
+    "tag_name": "v0.1.25",
+    "published_at": "2026-12-28T22:51:28Z",
+    "body": "## What's new\n\n- **Fly.io support.** Add a read-only Fly.io organization token and every app in that organization shows up with its newest releases: building, live, failed or canceled. A failed release shows flyctl's error message. Notifications, filters, search and stuck-build alerts work the same as for Vercel, Cloudflare and GitHub Actions.\n- Make a token with `fly tokens create readonly <org> --expiry 2160h` and paste the whole line it prints. Add one token per organization. Deployed Yet? only ever reads.\n- One request per refresh reads every app and its 5 newest releases. If Fly can't read part of an organization, it's marked unreachable instead of its apps silently disappearing.\n\nFull change: https://github.com/someguy9/deployedyet/pull/41\n",
+    "draft": false,
+    "prerelease": false
+  },
+  {
     "tag_name": "v0.1.24",
     "published_at": "2026-12-25T20:07:58Z",
     "body": "## What's new\n\n- **Failed Vercel deploys say what broke.** The row, the failure notification and search now show the first error line from the build log, like `src/pages/pricing.astro:12:40 - error astro: expected `,` but instead found `plans`` or `Type error: Type 'string' is not assignable to type 'number'.` When the log has no clear error line, you get Vercel's own error message (such as `Command \"npm run build\" exited with 1`). Domain assignment failures keep their existing message.\n- It reads the last 200 build log lines, only for the newest three failed deploys per team from the last week, once per deploy. Only the one line is kept, on your Mac. No new token permission is needed.\n\nFull change: https://github.com/someguy9/deployedyet/pull/39\n",
