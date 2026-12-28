@@ -172,7 +172,7 @@ private struct AccountPane: View {
                         .onSubmit { store.finishRename(account.id) }
                         .onDisappear { store.finishRename(account.id) }
                         let teamCount = Set(all.map(\.group)).count
-                        Text("\(account.provider.name) · \(all.filter { store.selected.contains($0.id) }.count) of \(all.count) picked · \(teamCount) \(account.provider == .vercel ? "team" : account.provider == .github ? "owner" : "account")\(teamCount == 1 ? "" : "s")")
+                        Text("\(account.provider.name) · \(all.filter { store.selected.contains($0.id) }.count) of \(all.count) picked · \(teamCount) \(account.provider.teamNoun)\(teamCount == 1 ? "" : "s")")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                         let ok = store.errors[account.id] == nil
@@ -458,11 +458,14 @@ private struct AddAccountPane: View {
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 14) {
                     step(1, "Create a token") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(provider.tokenHelp).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            // Markdown, so Fly.io's command reads as code; selectable, so it can be copied.
+                            Text(LocalizedStringKey(provider.tokenHelp)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                             Link("Open \(provider.name) tokens ↗", destination: provider.tokenURL)
                         }
                     }

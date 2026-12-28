@@ -48,7 +48,7 @@ All events include `app_version`, `app_build`, `macos_major_version`, `schema_ve
 | `app_daily_snapshot` | First daily sample of local setup | `account_count_bucket`, `tracked_project_count_bucket`: `0`, `1`, `2–5`, `6–10`, `11+` |
 | `menu_opened` | Menu panel opens | None |
 | `settings_opened` | Settings is requested, including initial setup | None |
-| `account_connection_started` | User submits a connection attempt | `provider`: `vercel`, `cloudflare`, `github` |
+| `account_connection_started` | User submits a connection attempt | `provider`: `vercel`, `cloudflare`, `github`, `fly` |
 | `account_connected` | Token validated and stored successfully | `provider` |
 | `account_connection_failed` | Connection attempt fails | `provider`; never an error message/status body |
 | `account_removed` | User removes an account | `provider` |

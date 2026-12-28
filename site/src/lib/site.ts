@@ -7,7 +7,7 @@ export const REPO_URL = "https://github.com/someguy9/deployedyet";
 export const COFFEE_URL = "https://buymeacoffee.com/someguy";
 
 export type Provider = {
-  id: "vercel" | "cloudflare" | "githubactions";
+  id: "vercel" | "cloudflare" | "githubactions" | "fly";
   name: string;
   tint: string;
   tracks: string;
@@ -40,6 +40,14 @@ export const providers: Provider[] = [
     token: "A fine-grained token with Read access to Actions and Metadata on the repos you deploy from.",
     tokenUrl: "https://github.com/settings/personal-access-tokens/new",
   },
+  {
+    id: "fly",
+    name: "Fly.io",
+    tint: "#8B5CF6",
+    tracks: "Releases for every app in your organizations, with the release version, who released it and how long the rollout took. Fly builds the image before the release exists, so “building” covers the rollout to your machines. A failed release shows flyctl’s error in the row.",
+    token: "A read-only token for each organization: run fly tokens create readonly <org> --expiry 2160h and paste the whole line it prints.",
+    tokenUrl: "https://fly.io/user/personal_access_tokens",
+  },
 ];
 
 export type Feature = { title: string; body: string; tag: string };
@@ -69,7 +77,7 @@ export const features: Feature[] = [
   {
     tag: "Private",
     title: "Your tokens stay on your Mac",
-    body: "They’re stored in the Keychain and only ever sent to Vercel, Cloudflare or GitHub. There’s no server of mine in the middle, and you can read the code to check.",
+    body: "They’re stored in the Keychain and only ever sent to Vercel, Cloudflare, GitHub or Fly.io. There’s no server of mine in the middle, and you can read the code to check.",
   },
   {
     tag: "Polite",
@@ -89,7 +97,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "Where do my tokens go?",
-    a: "Into your Mac’s Keychain. The app sends each one only to its own provider (api.vercel.com, api.cloudflare.com or api.github.com), and there’s no Deployed Yet? server in between. Optional usage analytics never includes a token or anything about your deploys.",
+    a: "Into your Mac’s Keychain. The app sends each one only to its own provider (api.vercel.com, api.cloudflare.com, api.github.com or api.fly.io), and there’s no Deployed Yet? server in between. Optional usage analytics never includes a token or anything about your deploys.",
   },
   {
     q: "Why does Vercel need a full-access token?",
@@ -101,7 +109,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: "What happens when my token expires?",
-    a: "You hear about it first. Settings shows each token’s expiry date, and a week before, the menu’s monitoring status warns you and you get one notification, with a shortcut to that account so you can replace the token in place. If it does run out, the menu says it expired and when. GitHub, Vercel and Cloudflare all report the date to the token itself, so it needs no extra permission.",
+    a: "You hear about it first. Settings shows each token’s expiry date, and a week before, the menu’s monitoring status warns you and you get one notification, with a shortcut to that account so you can replace the token in place. If it does run out, the menu says it expired and when. GitHub, Vercel and Cloudflare all report the date to the token itself, so it needs no extra permission. Fly.io doesn’t report it, so set a calendar reminder for your Fly.io token.",
   },
   {
     q: "Can I clear a failure without hiding it?",
@@ -140,7 +148,7 @@ export type ProviderPage = {
   faqs: { q: string; a: string }[];
 };
 
-/** One landing page per provider (/vercel, /cloudflare, /github-actions). Same rule as the rest: only what the app really does. */
+/** One landing page per provider (/vercel, /cloudflare, /github-actions, /fly). Same rule as the rest: only what the app really does. */
 export const providerPages: ProviderPage[] = [
   {
     id: "vercel",
@@ -226,6 +234,35 @@ export const providerPages: ProviderPage[] = [
       { q: "Can I see why a workflow failed?", a: "Yes. A failed row names the first job and step that failed, like “build › Run npm test”, and the notification says it too. Expand the row to see each workflow run with its own failing step, then click one to open that exact run on GitHub for its logs. The app reads job and step names only, never logs." },
       { q: "What about environments that need approval?", a: "A run held by required reviewers, a wait timer or another protection rule shows as waiting, with a pause icon and what it’s waiting on. It doesn’t keep the icon wobbling, and if your token’s user can approve it you get a notification." },
       { q: "Does it work with GitHub Enterprise?", a: "It talks to api.github.com, so it works with repos on github.com." },
+    ],
+  },
+  {
+    id: "fly",
+    slug: "fly",
+    navLabel: "Fly.io deploy status",
+    title: "Fly.io Deploy Status in Your Mac Menu Bar | Deployed Yet?",
+    description: "See your Fly.io app releases rolling out, going live or failing from your Mac menu bar. Free and open source, with a read-only token.",
+    h1: "Fly.io deploy status, right in your Mac menu bar.",
+    intro: "Run fly deploy, then go back to work. The icon shows a ? while the release rolls out, a ✓ when it’s live and a ! when it fails.",
+    points: [
+      { head: "Every app in your organization", body: "Each app’s newest release, with its version, who released it and how long the rollout took. Click a row to open the app on Fly.io." },
+      { head: "Building means rolling out", body: "Fly builds the image before the release exists, so a Fly.io row starts “building” once flyctl starts updating your machines, and it’s live when the release completes." },
+      { head: "See what broke", body: "A failed release shows flyctl’s error, like a health check timeout, in the row and in the failure notification. A deploy you stop with Ctrl-C shows as canceled." },
+      { head: "Read-only token", body: "fly tokens create readonly makes a token that can only read one organization. It stays in your Keychain and is only sent to api.fly.io." },
+      { head: "One request per check", body: "One read returns every app and its newest five releases, whatever you’ve picked. It checks every 5 seconds while a release rolls out and once a minute otherwise." },
+      { head: "Next to your other deploys", body: "Track Vercel, Cloudflare and GitHub Actions too, and every row leads with its provider’s logo." },
+    ],
+    steps: [
+      "Run fly tokens create readonly <org> --expiry 2160h in Terminal for each organization you deploy to.",
+      "Open Settings, add a Fly.io account and paste the whole line it prints, FlyV1 and all.",
+      "Pick the apps you want to watch.",
+    ],
+    faqs: [
+      { q: "Which token does Fly.io need?", a: "A read-only organization token: fly tokens create readonly <org>. Add --expiry 2160h so it runs out in 90 days. Make one per organization. A personal access token works too, but it can do a lot more than read." },
+      { q: "Why doesn’t it show the Docker build?", a: "Fly.io creates the release after the image is built, so the build itself isn’t something the app can see. “Building” covers the rollout to your machines, which is the part where a deploy usually goes wrong." },
+      { q: "Will it warn me before my Fly.io token expires?", a: "No. Fly.io doesn’t report a token’s expiry through its API, so Settings shows no date. Set a reminder when you make the token." },
+      { q: "Does it show preview deploys?", a: "Fly.io has no previews, so every release counts as production." },
+      { q: "What if flyctl gets killed mid-deploy?", a: "Fly.io can leave that release “running” for good. The app treats it as canceled once a newer release shows up or two hours have passed, so the icon doesn’t keep wobbling." },
     ],
   },
 ];

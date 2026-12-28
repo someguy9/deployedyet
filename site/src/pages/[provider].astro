@@ -1,5 +1,5 @@
 ---
-// One landing page per provider: /vercel, /cloudflare, /github-actions. Copy lives in providerPages (site.ts).
+// One landing page per provider: /vercel, /cloudflare, /github-actions, /fly. Copy lives in providerPages (site.ts).
 import Layout from "~/layouts/Layout.astro";
 import SiteNav from "~/components/SiteNav.astro";
 import SiteFooter from "~/components/SiteFooter.astro";
@@ -8,13 +8,14 @@ import { DOWNLOAD_URL, GITHUB_MARK, REPO_URL, providerPages, providers, type Pro
 import vercel from "~/icons/vercel.svg?raw";
 import cloudflare from "~/icons/cloudflare.svg?raw";
 import githubactions from "~/icons/githubactions.svg?raw";
+import fly from "~/icons/fly.svg?raw";
 
 export function getStaticPaths() {
   return providerPages.map((page) => ({ params: { provider: page.slug }, props: { page } }));
 }
 
 const { page } = Astro.props as { page: ProviderPage };
-const logos = { vercel, cloudflare, githubactions };
+const logos = { vercel, cloudflare, githubactions, fly };
 const p = providers.find((x) => x.id === page.id)!;
 const tint = (id: keyof typeof logos) => {
   const t = providers.find((x) => x.id === id)!.tint;

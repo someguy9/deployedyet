@@ -6,10 +6,11 @@ import SiteFooter from "~/components/SiteFooter.astro";
 import vercel from "~/icons/vercel.svg?raw";
 import cloudflare from "~/icons/cloudflare.svg?raw";
 import githubactions from "~/icons/githubactions.svg?raw";
+import fly from "~/icons/fly.svg?raw";
 import MenuMock from "~/components/MenuMock.astro";
 import SettingsMock from "~/components/SettingsMock.astro";
 
-const logos = { vercel, cloudflare, githubactions };
+const logos = { vercel, cloudflare, githubactions, fly };
 // The newest release, read when the site builds (so redeploy after a release). No answer from GitHub: no version line.
 const version = await fetch("https://api.github.com/repos/someguy9/deployedyet/releases/latest", { signal: AbortSignal.timeout(5000) })
   .then((r) => (r.ok ? r.json() : null))
@@ -74,7 +75,7 @@ const clone = "git clone https://github.com/someguy9/deployedyet && deployedyet/
 
         <h1 class="display rise relative max-w-[13ch] text-[3rem] md:text-[5.5rem]">Your menu bar knows if it shipped.</h1>
         <p class="lede rise relative mt-6 max-w-[34rem] text-balance text-[1.0625rem] md:text-xl" style="animation-delay: 60ms;">
-          A free Mac menu bar app that shows your Vercel, Cloudflare and GitHub Actions deploy status at a glance.
+          A free Mac menu bar app that shows your Vercel, Cloudflare, GitHub Actions and Fly.io deploy status at a glance.
         </p>
         <div class="rise relative mt-9 flex flex-col items-center gap-4" style="animation-delay: 120ms;">
           <a href={DOWNLOAD_URL} class="btn-primary h-14 px-7 text-base">
@@ -115,7 +116,7 @@ const clone = "git clone https://github.com/someguy9/deployedyet && deployedyet/
       <div class="grid gap-10 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:gap-14">
         <div>
           <h2 id="providers-title" class="title">Add as many accounts as you want.</h2>
-          <p class="lead mt-5 max-w-sm">Add a token for each one. <span>Vercel teams, Cloudflare accounts and GitHub repos all end up in the same list.</span></p>
+          <p class="lead mt-5 max-w-sm">Add a token for each one. <span>Vercel teams, Cloudflare accounts, GitHub repos and Fly.io apps all end up in the same list.</span></p>
         </div>
         <ul class="lit-card card divide-y divide-[var(--border)]">
           {providers.map((p) => (

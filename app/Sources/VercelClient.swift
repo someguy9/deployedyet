@@ -202,12 +202,6 @@ private struct VProject: Decodable {
     }
 }
 
-/// Decodes to nil instead of failing the surrounding array.
-private struct Lossy<T: Decodable>: Decodable {
-    let value: T?
-    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
-}
-
 private struct VDeployment: Decodable {
     let id: String
     let readyState: String?
