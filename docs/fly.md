@@ -34,3 +34,9 @@
 
 - `app/Tests/fly-proof.py`: wire-shaped fixtures through the real decoder, mapping, failure detail, labels, search, the notification and the real request via a URLProtocol stub. `FLY_TOKEN_FILE=<file> python3 app/Tests/fly-proof.py` instead reads the real API once with that token and prints only counts and states (keep the file 0600 and delete it after).
 - `app/Tests/fly-capture.py`: PNGs of the menu with Fly.io rows (building, live, failed with detail, canceled), the Add Account pane with Fly.io picked, and a Fly.io account pane.
+
+## Known limits (review notes, Dec 2026)
+
+- `partial` counts any GraphQL error, however deep. Checked live on Dec 28, 2026: the app's exact query with a `fly tokens create readonly` token returns no `errors`. If Fly ever starts erroring on a field like `user` or `metadata` for org tokens, every missing org becomes unreachable and Replace token fails validation; then count only errors whose `path` stops at `organizations.nodes.<i>`.
+- An app whose releases keep erroring makes its org unreachable on every check, which also blocks Replace token for that account. That's deliberate: the alternative silently dropped the app.
+- A single release nulled by an error is dropped by `Lossy`, so an older release can show as the newest. Add Account reads with no picks, so a 200+ app org or a partial answer first shows up as unreachable on the first full refresh after picking.
