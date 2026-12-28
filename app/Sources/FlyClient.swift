@@ -15,22 +15,32 @@ struct FlyClient: ProviderClient {
         """
 
     func projects(account: Account, teams: Set<String>, discover: Bool) async throws -> (projects: [Project], unreachable: [TeamRef], rateLimited: Bool) {
-        let orgs = try await organizations()
-        return (orgs.filter { discover || teams.contains($0.slug) }.flatMap { $0.projects(account: account) }, Self.unreachable(orgs, teams: teams), false)
+        let response = try await read()
+        let orgs = try response.organizations()
+        let unreachable = Self.unreachable(orgs, teams: teams, partial: response.partial)
+        return (orgs.filter { discover || teams.contains($0.slug) }.flatMap { $0.projects(account: account) }, unreachable, false)
     }
 
-    /// Picked organizations that didn't come back whole: missing (a GraphQL error nulls the node, or access was lost),
-    /// with no app list, or with more apps than one page. The Store keeps their cached apps and says they couldn't be read.
-    static func unreachable(_ orgs: [FlyOrg], teams: Set<String>) -> [TeamRef] {
-        let whole = Set(orgs.filter { $0.apps?.nodes != nil && $0.apps?.pageInfo?.hasNextPage != true }.map(\.slug))
+    /// Picked organizations that didn't come back whole: no app list, an app or its releases nulled (a GraphQL error
+    /// one level down), or more apps than one page. The Store keeps their cached apps and says they couldn't be read.
+    /// A picked organization that's simply absent counts only when the answer was partial (errors, or a nulled
+    /// organization); absent from a clean answer, the token can't see it any more (left it, or a narrower token
+    /// replaced a wider one), so it's gone, like a Vercel team or Cloudflare account that drops out of the list.
+    static func unreachable(_ orgs: [FlyOrg], teams: Set<String>, partial: Bool) -> [TeamRef] {
+        let whole = orgs.filter { org in
+            guard let apps = org.apps?.nodes, org.apps?.pageInfo?.hasNextPage != true else { return false }
+            return apps.allSatisfy { $0.value?.releases?.nodes != nil }
+        }
+        let returned = Set(orgs.map(\.slug))
         let names = Dictionary(orgs.map { ($0.slug, $0.name) }, uniquingKeysWith: { a, _ in a })
-        return teams.subtracting(whole).sorted().map { TeamRef(id: $0, name: names[$0] ?? $0) }
+        return teams.subtracting(whole.map(\.slug)).filter { partial || returned.contains($0) }.sorted()
+            .map { TeamRef(id: $0, name: names[$0] ?? $0) }
     }
 
     /// The organization's name. A read-only token's viewer has no name, and it sees one organization; a user token
     /// sees several, and its personal one carries the user's name.
     func suggestedLabel() async throws -> String {
-        Self.label(try await organizations())
+        Self.label(try await read().organizations())
     }
 
     static func label(_ orgs: [FlyOrg]) -> String {
@@ -40,10 +50,9 @@ struct FlyClient: ProviderClient {
     /// Fly.io doesn't report it through the API (it sits inside the macaroon), so nothing is shown.
     func tokenExpiry(teams: [String]) async -> Date?? { nil }
 
-    private func organizations() async throws -> [FlyOrg] {
+    private func read() async throws -> FlyResponse {
         let body = try JSONEncoder().encode(["query": Self.query])
-        let response: FlyResponse = try await getJSON("https://api.fly.io", "/graphql", [:], token: token, provider: .fly, body: body)
-        return try response.organizations()
+        return try await getJSON("https://api.fly.io", "/graphql", [:], token: token, provider: .fly, body: body)
     }
 }
 
@@ -65,6 +74,9 @@ struct FlyResponse: Decodable {
         let extensions: Extensions?
         struct Extensions: Decodable { let code: String? }
     }
+
+    /// Some of it is missing: GraphQL reported errors, or an organization came back null.
+    var partial: Bool { !(errors ?? []).isEmpty || (data?.organizations?.nodes ?? []).contains { $0.value == nil } }
 
     /// What came back, even next to errors about some part of it; a bad token is a 401 like everywhere else.
     func organizations() throws -> [FlyOrg] {
