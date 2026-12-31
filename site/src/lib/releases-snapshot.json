@@ -1,5 +1,12 @@
 [
   {
+    "tag_name": "v0.1.26",
+    "published_at": "2026-12-31T19:59:03Z",
+    "body": "## What's new\n\n- **Failed Cloudflare builds say what broke.** A failed Workers Build or Pages deploy now shows the error line from its build log, like `Next.js version 15.5.25 is not supported by the Next.js team.` or `npm error could not determine executable to run`, in the row, the notification and search. Before, it only said \"Failed\" or \"Build failed\".\n- When the log has no clear error line, the row shows Cloudflare's own summary, such as \"Deploy command failed\".\n- Wrangler prints your Worker's variables (and a diff of them when the dashboard config differs) during a deploy. Those lines are never shown.\n- No new token permission: Workers CI Read and Pages Read were already part of the token. Logs are read for the newest 3 failures per account from the last 7 days, once per build.\n- Vercel: a bare `Error:` line now shows the message on the line after it.\n\nFull change: https://github.com/someguy9/deployedyet/pull/43\n",
+    "draft": false,
+    "prerelease": false
+  },
+  {
     "tag_name": "v0.1.25",
     "published_at": "2026-12-28T22:51:28Z",
     "body": "## What's new\n\n- **Fly.io support.** Add a read-only Fly.io organization token and every app in that organization shows up with its newest releases: building, live, failed or canceled. A failed release shows flyctl's error message. Notifications, filters, search and stuck-build alerts work the same as for Vercel, Cloudflare and GitHub Actions.\n- Make a token with `fly tokens create readonly <org> --expiry 2160h` and paste the whole line it prints. Add one token per organization. Deployed Yet? only ever reads.\n- One request per refresh reads every app and its 5 newest releases. If Fly can't read part of an organization, it's marked unreachable instead of its apps silently disappearing.\n\nFull change: https://github.com/someguy9/deployedyet/pull/41\n",
