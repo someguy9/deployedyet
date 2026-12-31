@@ -126,8 +126,9 @@ struct CloudflareClient: ProviderClient {
         let lines = raw.map { String(VercelClient.tidy(String($0), limit: .max).trimmingPrefix(#/▲ /#)) } // Pages runs `vercel build`
         let stepStart = #/^(Executing user .*command: |Installing project dependencies: |Success: (Build|Deploy) command completed)/#
         // Passing tests named after errors, wrangler's empty `✘ [ERROR]` and closing notes, Cloudflare's summaries, and
-        // lines that print a variable's value (`env.NAME ("value")`, `- NAME: "value"`, `NAME=value`): never show those.
-        let noise = #/^([✔✓√] |env\.|- [\w.-]+:|[A-Z_][A-Z0-9_]*=|✘ \[ERROR\]$|Failed: |Wrangler \w+ failed with|If you think this is a bug|🪵|$)/#
+        // lines that print a variable's value (`env.NAME ("value")`, `- NAME: "value"`, the `-`/`+` lines of wrangler's
+        // config diff, a shell's `set -x` echo, `NAME=value`): never show those.
+        let noise = #/^([✔✓√] |env\.|[+-] |[A-Z_][A-Z0-9_]*=|✘ \[ERROR\]$|Failed: |Wrangler \w+ failed with|If you think this is a bug|🪵|$)/#
         // Wrangler lists the bindings with their values before it deploys, and a value can wrap or span lines of any
         // shape. From there on only wrangler's own errors count, and the indented reason under a failed API request.
         let bindings = #/(?i)has access to the following bindings:$/#

@@ -165,6 +165,11 @@ final class FakeAPI: URLProtocol {
         }
         expect(listed + ["env.NOTE (\"a", "sh: hunter2: not found", "npm error hunter2", "Build failed: hunter2", "ERR_PNPM_X hunter2\")", deployFailed], "Deploy command failed", "bindings: no other pattern reads a value either")
         expect(built + ["Executing user deploy command: npx wrangler deploy", "- Vars:", "  - NOTE: \"error token=hunter2\"", deployFailed], "Deploy command failed", "- NAME: is dropped without the heading too")
+        // Wrangler's diff against the dashboard's config comes before the bindings heading and prints changed values.
+        let diff = ["Executing user deploy command: npx wrangler deploy", "  {", "    vars: {", "-    LOG_LEVEL: \"info\"", "+    LOG_LEVEL: \"error\"", "+    NOTE: \"error token=hunter2\"", "+    \"error hunter2\"", "    }", "  }"]
+        expect(built + diff + theme, "Could not resolve \"./theme\"", "config diff: the real error")
+        expect(built + diff + [deployFailed], "Deploy command failed", "config diff: no error, the summary")
+        expect(start + ["Executing user build command: ./build.sh", "+ NOTE='error hunter2'", buildFailed], "Build command failed", "a shell's set -x echo is skipped")
         expect(start + ["Executing user build command: ./build.sh", "LOG_LEVEL=error", "  API_TOKEN=\"error hunter2\"", "Error: Could not resolve \"./theme\"", buildFailed],
                "Error: Could not resolve \"./theme\"", "a script that prints its variables: the real error")
         expect(Array(start.prefix(3)) + ["Installing project dependencies: pnpm install --frozen-lockfile", " ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\" because pnpm-lock.yaml is not up to date with package.json",
