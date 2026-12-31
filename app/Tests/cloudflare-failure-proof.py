@@ -169,6 +169,12 @@ final class FakeAPI: URLProtocol {
         let diff = ["Executing user deploy command: npx wrangler deploy", "  {", "    vars: {", "-    LOG_LEVEL: \"info\"", "+    LOG_LEVEL: \"error\"", "+    NOTE: \"error token=hunter2\"", "+    \"error hunter2\"", "    }", "  }"]
         expect(built + diff + theme, "Could not resolve \"./theme\"", "config diff: the real error")
         expect(built + diff + [deployFailed], "Deploy command failed", "config diff: no error, the summary")
+        // esbuild wraps the diff at the terminal width, so a long value's second line starts with neither + nor -.
+        let warned = ["Executing user deploy command: npx wrangler deploy", "▲ [WARNING] The local configuration being used (generated from your local configuration file) differs from the remote configuration of your Worker set via the Cloudflare Dashboard:",
+                      "  {", "    vars: {", "  +    NOTE: \"this is a long variable value that goes on well past the", "  eighty column limit and then an error token=hunter2 follows it and it goes", "  on\"", "    }", "  }"]
+        expect(built + warned + theme, "Could not resolve \"./theme\"", "wrapped config diff: the real error")
+        expect(built + warned + ["", api, "", "  Bad thing. [code: 1]", ""] + wranglerEnd + [deployFailed], "Bad thing. [code: 1]", "wrapped config diff: the API's reason")
+        expect(built + warned + [deployFailed], "Deploy command failed", "wrapped config diff: no error, the summary")
         expect(start + ["Executing user build command: ./build.sh", "+ NOTE='error hunter2'", buildFailed], "Build command failed", "a shell's set -x echo is skipped")
         expect(start + ["Executing user build command: ./build.sh", "LOG_LEVEL=error", "  API_TOKEN=\"error hunter2\"", "Error: Could not resolve \"./theme\"", buildFailed],
                "Error: Could not resolve \"./theme\"", "a script that prints its variables: the real error")

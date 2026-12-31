@@ -129,9 +129,9 @@ struct CloudflareClient: ProviderClient {
         // lines that print a variable's value (`env.NAME ("value")`, `- NAME: "value"`, the `-`/`+` lines of wrangler's
         // config diff, a shell's `set -x` echo, `NAME=value`): never show those.
         let noise = #/^([✔✓√] |env\.|[+-] |[A-Z_][A-Z0-9_]*=|✘ \[ERROR\]$|Failed: |Wrangler \w+ failed with|If you think this is a bug|🪵|$)/#
-        // Wrangler lists the bindings with their values before it deploys, and a value can wrap or span lines of any
-        // shape. From there on only wrangler's own errors count, and the indented reason under a failed API request.
-        let bindings = #/(?i)has access to the following bindings:$/#
+        // Wrangler lists the bindings with their values before it deploys (and before that, a diff against the
+        // dashboard's config when they differ), and a value can wrap or span lines of any shape. From there on only wrangler's own errors count, and the indented reason under a failed API request.
+        let bindings = #/(?i)has access to the following bindings:$|differs from the remote configuration of your Worker/#
         let apiFailed = "✘ [ERROR] A request to the Cloudflare API"
         var step: [String] = []
         var listed = false, reasonNext = false
