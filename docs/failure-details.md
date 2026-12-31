@@ -19,15 +19,18 @@ A failed Vercel row (and its notification, search and VoiceOver text, which all 
 A failed Workers Build or Pages deploy says what broke the same way, like `Could not find compiled Open Next config, did you run the build command?`. `CloudflareClient.explained` sets `Deploy.failureDetail` on the built rows, through the same `FailureReads` (limits, cache, 10-minute retry).
 
 - **Where it comes from.**
-  - Workers Builds: `GET /accounts/{id}/builds/builds/{uuid}/logs[?cursor=…]` returns `{"cursor","truncated","lines":[[ms,"text"],…]}` inside the usual envelope, oldest first, roughly 350 to 1,000 lines a page. It only pages forward and the error is at the end, so the app follows `cursor` while `truncated`, at most 10 pages.
-  - Pages: `GET /accounts/{id}/pages/projects/{name}/deployments/{id}/history/logs` returns the whole log as `{"data":[{"ts","line"}]}`.
+  - Workers Builds: `GET /accounts/{id}/builds/builds/{uuid}/logs[?cursor=…]` returns `{"cursor","truncated","lines":[[ms,"text"],…]}` inside the usual envelope, oldest first, roughly 350 to 1,000 lines a page. It only pages forward and the error is at the end, so the app follows `cursor` while `truncated`, at most 10 pages. If the log still isn't at its end by then, nothing is picked from it: its start would name the wrong error.
+  - Pages: `GET /accounts/{id}/pages/projects/{name}/deployments/{id}/history/logs` returns the whole log as `{"includes_container_logs","data":[{"ts","line"}]}`.
+  - A log with no lines, or a Pages log with `includes_container_logs: false`, was read before Cloudflare stored it (the app can ask just after the build stops). That counts as a failed read, so it's read again after 10 minutes.
   - Both are covered by the token the app already asks for: Workers Builds Configuration: Read (the API docs call it Workers CI Read) and Cloudflare Pages: Read.
 - **Which line.** `CloudflareClient.failureLine` looks only at the step that failed (after the last `Executing user … command:`, `Installing project dependencies:` or `Success: Build command completed`), because a big build prints plenty of `error` before a failed deploy. In order:
   1. `VercelClient.firstErrorLine`, with `✘ [ERROR]`, `ERROR` and the Pages `▲` prefix dropped. When it's wrangler's `A request to the Cloudflare API (…) failed.`, the next line (the reason) is shown instead.
-  2. `Build failed: …` (Cloudflare refused the build) or `sh: …: not found`.
+  2. `Build failed: …` (Cloudflare refused the build), pnpm's `ERR_PNPM_…` or `sh: …: not found`.
   3. npm's first line of prose, skipping codes, paths and usage.
   4. Cloudflare's last `Failed: …` line, so `Failed: error occurred while running deploy command` reads `Deploy command failed`.
   5. What the row said before: `Build terminated`, the failed Pages stage, or nothing.
-- **Never shown.** Wrangler prints a table of bindings with variable values (`env.NAME ("value")`) before a deploy. `failureLine` skips every `env.` line; keep it that way.
+- **Variable values.** Wrangler prints every binding with its value before a deploy, and the layout depends on its version: `env.NAME ("value")` in a table that wraps when it's wide, or `- NAME: "value"` with objects as JSON over several lines. A value can hold a line break too, so no filter on single lines is enough. Two rules in `failureLine`, keep both:
+  - After a line ending in `has access to the following bindings:`, only wrangler's `✘ [ERROR] …` lines count, plus the indented line right after `✘ [ERROR] A request to the Cloudflare API (…) failed.`. With neither, the row shows the `Failed: …` summary.
+  - Anywhere, lines that start with `env.`, `- NAME:` or `NAME=` (capitals) are skipped. This catches a build script that prints its variables one per line. It doesn't catch other shapes: an error line that a build tool or script writes with a secret in it is shown as is.
 - **Which deploys.** Failed or terminated, created in the last 7 days, newest 3 per Cloudflare account per refresh, Workers and Pages together. None while the account itself is rate limited or unreachable, since the Store shows its last-known rows then.
 - **Proof.** `app/Tests/cloudflare-failure-proof.py` (picker, paging, envelopes, cache, retry, refused logs through the real `projects()` with a stubbed network, notification) and `app/Tests/cloudflare-failure-capture.py` (PNGs of the real menu). To see a real log: `cf builds logs -q <build_uuid>` (without `-q` the output mangles escapes).

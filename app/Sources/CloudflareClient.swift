@@ -79,11 +79,14 @@ struct CloudflareClient: ProviderClient {
 
     /// The projects with each recent failed deploy saying what broke, when its build log does. Otherwise it keeps the
     /// text it had ("Build terminated", the failed Pages stage).
-    static func explained(_ projects: [Project], now: Date = .now, log: (Deploy) async throws -> [String]) async -> [Project] {
+    static func explained(_ projects: [Project], now: Date = .now, log: (Deploy) async throws -> [String]?) async -> [Project] {
         let failed = projects.flatMap(\.latest).filter { $0.state == .failed }
         let details = await FailureReads.details(failed.map { ($0.id, $0.createdAt) }, now: now) { id in
             guard let deploy = failed.first(where: { $0.id == id }) else { return nil }
-            return failureLine(try await log(deploy))
+            guard let lines = try await log(deploy) else { return nil }
+            // Read before Cloudflare stored it: a failed read, so it's read again later.
+            guard !lines.isEmpty else { throw URLError(.zeroByteResource) }
+            return failureLine(lines)
         }
         var out = projects
         for p in out.indices {
@@ -94,47 +97,59 @@ struct CloudflareClient: ProviderClient {
         return out
     }
 
-    /// A failed deploy's build log, oldest line first.
-    private func log(_ deploy: Deploy, cf: CFAccount) async throws -> [String] {
+    /// A failed deploy's build log, oldest line first. Empty when there's none yet, nil when its end is out of reach.
+    private func log(_ deploy: Deploy, cf: CFAccount) async throws -> [String]? {
         if deploy.projectID.hasPrefix("cf-pages:") {
             let log: Envelope<PagesLog> = try await get("/accounts/\(cf.id)/pages/projects/\(deploy.projectName)/deployments/\(deploy.id)/history/logs", [:])
-            return log.result.data.compactMap { $0.value?.line }
+            return log.result.includes_container_logs == false ? [] : log.result.data.compactMap { $0.value?.line }
         }
-        // Pages only go forward and the error is at the end. ponytail: 10 pages is ~5,000 lines; a longer log is read
-        // in part and explains less.
+        // Pages only go forward and the error is at the end. ponytail: 10 pages is ~5,000 lines; a longer log
+        // explains nothing, since its start would name the wrong error.
         var lines: [String] = []
         var cursor: String?
         for _ in 0..<10 {
             let page: Envelope<BuildLog> = try await get("/accounts/\(cf.id)/builds/builds/\(deploy.id)/logs", cursor.map { ["cursor": $0] } ?? [:])
             lines += page.result.lines.compactMap { $0.value?.text }
-            guard page.result.truncated == true, let next = page.result.cursor, next != cursor else { break }
+            guard page.result.truncated == true else { return lines }
+            guard let next = page.result.cursor, next != cursor else { break }
             cursor = next
         }
-        return lines
+        return nil
     }
 
     /// The most useful line in a failed build's log (oldest first), tidied, or nil. Only the step that failed is
     /// searched: what the install or build printed before a failed deploy isn't why it failed. In order: an error
-    /// line, a command the shell couldn't find or a build Cloudflare refused, npm's own error, Cloudflare's summary.
+    /// line, a command the shell couldn't find, pnpm's own error or a build Cloudflare refused, npm's own error, Cloudflare's summary.
     // ponytail: a keyword heuristic like Vercel's. Add a pattern when a common tool's line is missed.
     static func failureLine(_ log: [String]) -> String? {
-        let lines = log.flatMap { $0.split(whereSeparator: \.isNewline) }
-            .map { String(VercelClient.tidy(String($0), limit: .max).trimmingPrefix(#/▲ /#)) } // Pages runs `vercel build`
+        let raw = log.flatMap { $0.split(whereSeparator: \.isNewline) }
+        let lines = raw.map { String(VercelClient.tidy(String($0), limit: .max).trimmingPrefix(#/▲ /#)) } // Pages runs `vercel build`
         let stepStart = #/^(Executing user .*command: |Installing project dependencies: |Success: (Build|Deploy) command completed)/#
         // Passing tests named after errors, wrangler's empty `✘ [ERROR]` and closing notes, Cloudflare's summaries, and
-        // wrangler's table of bindings, which prints variable values: never show those.
-        let noise = #/^([✔✓√] |env\.|✘ \[ERROR\]$|Failed: |Wrangler \w+ failed with|If you think this is a bug|🪵|$)/#
-        let step = lines[(lines.lastIndex { $0.contains(stepStart) }.map { $0 + 1 } ?? 0)...].filter { !$0.contains(noise) }
+        // lines that print a variable's value (`env.NAME ("value")`, `- NAME: "value"`, `NAME=value`): never show those.
+        let noise = #/^([✔✓√] |env\.|- [\w.-]+:|[A-Z_][A-Z0-9_]*=|✘ \[ERROR\]$|Failed: |Wrangler \w+ failed with|If you think this is a bug|🪵|$)/#
+        // Wrangler lists the bindings with their values before it deploys, and a value can wrap or span lines of any
+        // shape. From there on only wrangler's own errors count, and the indented reason under a failed API request.
+        let bindings = #/(?i)has access to the following bindings:$/#
+        let apiFailed = "✘ [ERROR] A request to the Cloudflare API"
+        var step: [String] = []
+        var listed = false, reasonNext = false
+        for i in (lines.lastIndex { $0.contains(stepStart) }.map { $0 + 1 } ?? 0)..<lines.count where !lines[i].isEmpty {
+            let line = lines[i]
+            if line.contains(bindings) { listed = true }
+            let allowed = !listed || line.hasPrefix("✘ [ERROR] ") || (reasonNext && raw[i].first?.isWhitespace == true)
+            if allowed, !line.contains(noise) { step.append(line) }
+            reasonNext = line.hasPrefix(apiFailed)
+        }
 
         if let line = VercelClient.firstErrorLine(step) {
             // Wrangler names the endpoint first and says why on the next line.
-            if line.hasPrefix("✘ [ERROR] A request to the Cloudflare API"),
-               let i = step.firstIndex(where: { $0.hasPrefix("✘ [ERROR] A request to the Cloudflare API") }), i + 1 < step.count {
+            if line.hasPrefix(apiFailed), let i = step.firstIndex(where: { $0.hasPrefix(apiFailed) }), i + 1 < step.count {
                 return VercelClient.tidy(step[i + 1])
             }
             return String(line.trimmingPrefix(#/(✘ \[ERROR\]|ERROR) /#))
         }
-        if let line = step.first(where: { $0.contains(#/^Build failed: |^(/bin/)?(ba)?sh: .*not found$/#) }) { return VercelClient.tidy(line) }
+        if let line = step.first(where: { $0.contains(#/^Build failed: |^ERR_PNPM_\w+|^(/bin/)?(ba)?sh: .*not found$/#) }) { return VercelClient.tidy(line) }
         // npm says why in its first line of prose, among error codes, paths and usage.
         let npmNoise = #/^npm (error|ERR!)( (code|errno|syscall|path|workspace|location|command|signal|Lifecycle script|A complete log)\b.*)?$/#
         if let line = step.first(where: { $0.contains(#/^npm (error|ERR!)/#) && !$0.contains(npmNoise) }) { return VercelClient.tidy(line) }
@@ -308,6 +323,7 @@ private struct BuildLog: Decodable {
 
 /// GET /pages/projects/{name}/deployments/{id}/history/logs: the whole log.
 private struct PagesLog: Decodable {
+    let includes_container_logs: Bool? // false: the build's own output isn't in it
     let data: [Lossy<Line>]
     struct Line: Decodable { let line: String }
 }

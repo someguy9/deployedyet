@@ -4,11 +4,11 @@ ones (Workers Builds `GET /builds/builds/{uuid}/logs`: `[[ms, "line"]]` pages, o
 Pages `GET /pages/projects/{name}/deployments/{id}/history/logs`: `{"data":[{"ts","line"}]}`) and check every rule.
 
 Models.swift + VercelClient.swift + CloudflareClient.swift in one file (their wire types are private), plus Store's
-`post` with notifications captured, never delivered. Covers: the picked line for each kind of failure, noise, the
-summary fallback, tidying, which deploys get a read (newest 3 per account, last 7 days), the session cache, the
-10-minute retry, a good read never replaced, and the whole `projects()` call with a URLProtocol stub answering
-URLSession.shared: envelopes, paging and its cap, a refused or broken log read that costs only the detail, then the row,
-search and the notification body.
+`post` with notifications captured, never delivered. Covers: the picked line for each kind of failure, noise, variable
+values in every layout wrangler prints, the summary fallback, tidying, which deploys get a read (newest 3 per account,
+last 7 days), the session cache, the 10-minute retry, a good read never replaced, and the whole `projects()` call with a
+URLProtocol stub answering URLSession.shared: envelopes, paging and its cap, a refused, empty or broken log read that
+costs only the detail, then the row, search and the notification body.
 
 No network. DEPLOYEDYET_SOURCES points at another Sources folder (e.g. a deliberately broken copy) to show the checks
 fail there.
@@ -77,7 +77,7 @@ final class FakeAPI: URLProtocol {
         func check(_ ok: @autoclosure () -> Bool, _ message: String) { if !ok() { print("FAIL \(message)"); exit(1) }; print("PASS \(message)") }
         func expect(_ log: [String], _ want: String?, _ message: String) {
             let got = CloudflareClient.failureLine(log)
-            check(got == want, "\(message): \(got ?? "nil")")
+            check(got == want && got?.contains("hunter2") != true, "\(message): \(got ?? "nil")")
         }
         let esc = "\u{1B}"
         let start = ["Initializing build environment...", "Success: Finished initializing build environment", "Cloning repository...",
@@ -146,6 +146,30 @@ final class FakeAPI: URLProtocol {
         expect(["Failed: unable to clone the repository"], "Unable to clone the repository", "another summary keeps its words")
         expect(["Initializing build environment..."], nil, "nothing useful in the log")
         expect([], nil, "an empty log")
+        // Wrangler's bindings in every layout it has had. The values hold "error", the real error comes after them.
+        let listed = built + ["Executing user deploy command: npx wrangler deploy", "", "Total Upload: 10.00 KiB / gzip: 3.00 KiB", "Your Worker has access to the following bindings:"]
+        let theme = ["", "✘ [ERROR] Could not resolve \"./theme\"", "", "    src/index.ts:1:22:"] + wranglerEnd + [deployFailed]
+        let layouts: [(name: String, lines: [String])] = [
+            ("- NAME: \"value\"", ["- Vars:", "  - LOG_LEVEL: \"error\""]),
+            ("- NAME: \"value\" with a secret", ["- Vars:", "  - NOTE: \"error token=hunter2\""]),
+            ("an object over several lines", ["- Vars:", "  - CONFIG: {", " \"level\": \"error\",", " \"token\": \"hunter2\"", "}"]),
+            ("a table that wraps the value", ["Binding                Resource", "env.NOTE", "  \"error hunter2\"       Environment Variable"]),
+            ("a line break in the value", ["Binding                Resource", "env.NOTE (\"first line\nerror hunter2\")      Environment Variable"]),
+        ]
+        for (name, lines) in layouts {
+            expect(listed + lines + theme, "Could not resolve \"./theme\"", "bindings, \(name): the real error")
+            expect(listed + lines + ["", api, "", "  The uploaded script has no registered event handlers. [code: 10068]", ""] + wranglerEnd + [deployFailed],
+                   "The uploaded script has no registered event handlers. [code: 10068]", "bindings, \(name): the API's reason")
+            expect(listed + lines + [api, "error hunter2", deployFailed], String(api.dropFirst("✘ [ERROR] ".count)), "bindings, \(name): only an indented line is the reason")
+            expect(listed + lines + [deployFailed], "Deploy command failed", "bindings, \(name): no error, the summary")
+        }
+        expect(listed + ["env.NOTE (\"a", "sh: hunter2: not found", "npm error hunter2", "Build failed: hunter2", "ERR_PNPM_X hunter2\")", deployFailed], "Deploy command failed", "bindings: no other pattern reads a value either")
+        expect(built + ["Executing user deploy command: npx wrangler deploy", "- Vars:", "  - NOTE: \"error token=hunter2\"", deployFailed], "Deploy command failed", "- NAME: is dropped without the heading too")
+        expect(start + ["Executing user build command: ./build.sh", "LOG_LEVEL=error", "  API_TOKEN=\"error hunter2\"", "Error: Could not resolve \"./theme\"", buildFailed],
+               "Error: Could not resolve \"./theme\"", "a script that prints its variables: the real error")
+        expect(Array(start.prefix(3)) + ["Installing project dependencies: pnpm install --frozen-lockfile", " ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\" because pnpm-lock.yaml is not up to date with package.json",
+                                         "", "Failed: error occurred while installing tools or dependencies"],
+               "ERR_PNPM_OUTDATED_LOCKFILE Cannot install with \"frozen-lockfile\" because pnpm-lock.yaml is not up to date with package.json", "pnpm's own error")
         check(CloudflareClient.failureLine(bindings + [deployFailed]) == "Deploy command failed", "a variable's value is never the line")
         expect(["Executing user build command: tsc", "\(esc)[96m/opt/buildhome/repo/src/a.ts\(esc)[0m(1,1):   error TS2304: Cannot find name 'a'.", buildFailed],
                "src/a.ts(1,1): error TS2304: Cannot find name 'a'.", "colors, spaces and Cloudflare's checkout path dropped")
@@ -173,7 +197,7 @@ final class FakeAPI: URLProtocol {
                     throw ReadError()
                 }
                 if refuse.contains(d.id) { throw ReadError() }
-                return answers[d.id] ?? []
+                return answers[d.id, default: ["Initializing build environment..."]]
             }
             check(out.count == deploys.count && zip(out, deploys).allSatisfy { $0.latest.count == 1 && $0.latest[0].id == $1.id && $0.latest[0].state == $1.state }, "every row is kept (\(deploys.count))")
             return Dictionary(uniqueKeysWithValues: out.flatMap(\.latest).compactMap { d in d.failureDetail.map { (d.id, $0) } })
@@ -188,9 +212,17 @@ final class FakeAPI: URLProtocol {
         let again = await details([deploy("a")], at: now.addingTimeInterval(86_400 * 3))
         check(read == ["a"] && again == good && good["a"]?.hasPrefix("Could not find compiled") == true, "a good read is kept for the session")
         read = []
+        answers["b"] = []
         let empty = await details([deploy("b", detail: "Build terminated")])
-        _ = await details([deploy("b", detail: "Build terminated")], at: now.addingTimeInterval(3600))
-        check(read == ["b"] && empty["b"] == "Build terminated", "an empty log is read once and keeps the text the deploy had")
+        _ = await details([deploy("b", detail: "Build terminated")], at: now.addingTimeInterval(9 * 60))
+        check(read == ["b"] && empty["b"] == "Build terminated", "an empty log keeps the text the deploy had, not read again within 10 minutes")
+        answers["b"] = openNext
+        let filled = await details([deploy("b", detail: "Build terminated")], at: now.addingTimeInterval(11 * 60))
+        check(read == ["b", "b"] && filled["b"]?.hasPrefix("Could not find compiled") == true, "an empty log is read again after 10 minutes")
+        read = []
+        let quietLog = await details([deploy("q", detail: "Build terminated")])
+        _ = await details([deploy("q")], at: now.addingTimeInterval(3600))
+        check(read == ["q"] && quietLog["q"] == "Build terminated", "a log with nothing useful is read once")
         read = []
         refuse = ["r"]
         let refused = await details([deploy("r", pages: true, detail: "Build failed")])
@@ -257,20 +289,29 @@ final class FakeAPI: URLProtocol {
         let secondCalls = FakeAPI.logCalls()
         check(secondCalls.isEmpty && second.rows["api"]?.failureDetail == live.rows["api"]?.failureDetail, "the next check reads no logs")
 
-        // A log that never ends: 10 pages, then whatever they said.
+        // A log that never ends: 10 pages, then today's text. An error at its start isn't why it failed.
         FakeAPI.answers = shared.merging(["\(base)/workers/scripts": scripts(["huge"]), "\(base)/pages/projects": envelope([Any]()),
-                                          "\(base)/builds/builds/latest": envelope(["builds": ["tag-huge": build("u-huge", minutesAgo: 5)]]),
+                                          "\(base)/builds/builds/latest": envelope(["builds": ["tag-huge": build("u-huge", "terminated", minutesAgo: 5)]]),
                                           "\(base)/builds/builds/u-huge/logs": page(["Executing user build command: make", "Error: out of disk space"], next: "c1")]) { $1 }
         for n in 1..<40 { FakeAPI.answers["\(base)/builds/builds/u-huge/logs?c\(n)"] = page(["line \(n)"], next: "c\(n + 1)") }
         let huge = try await fetch()
         let hugeCalls = FakeAPI.logCalls()
-        check(hugeCalls.count == 10 && huge.rows["huge"]?.failureDetail == "Error: out of disk space", "an endless log stops at 10 pages and still says what it saw (\(hugeCalls.count))")
+        check(hugeCalls.count == 10 && huge.rows["huge"]?.failureDetail == "Build terminated", "an endless log stops at 10 pages and keeps the text it had (\(hugeCalls.count))")
         FakeAPI.answers["\(base)/builds/builds/latest"] = envelope(["builds": ["tag-huge": build("u-loop", minutesAgo: 5)]])
         FakeAPI.answers["\(base)/builds/builds/u-loop/logs"] = page(["a"], next: "same")
         FakeAPI.answers["\(base)/builds/builds/u-loop/logs?same"] = page(["b"], next: "same")
         _ = try await fetch()
         let loopCalls = FakeAPI.logCalls()
         check(loopCalls.count == 2, "a repeating cursor stops (\(loopCalls.count))")
+
+        // Read too soon: Cloudflare's Pages log has no build output in it yet. The deploy keeps its text and counts as a failed read.
+        FakeAPI.answers = shared.merging(["\(base)/workers/scripts": scripts([]), "\(base)/pages/projects": pages("early", "d-early", minutesAgo: 1),
+                                          "\(base)/pages/projects/early/deployments/d-early/history/logs": envelope(["total": 1, "includes_container_logs": false, "data": [["ts": "2026-01-01T00:00:00Z", "line": "Error: not the build's"]]] as [String: Any])]) { $1 }
+        let early = try await fetch()
+        _ = FakeAPI.logCalls()
+        check(early.rows["early"]?.failureDetail == "Build failed", "a Pages log without the build's output keeps the text it had (\(early.rows["early"]?.failureDetail ?? "nil"))")
+        let retriedEarly = await FailureReads.details([(id: "d-early", createdAt: now)], now: Date().addingTimeInterval(601)) { _ in "read again" }
+        check(retriedEarly == ["d-early": "read again"], "and is read again after 10 minutes")
 
         // Refused, rate limited, broken and half-read logs: the rows keep what they said and the account stays healthy.
         for (n, status) in [403, 404, 429, 500, 200].enumerated() {
