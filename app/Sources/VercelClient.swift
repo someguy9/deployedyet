@@ -1,17 +1,10 @@
 import Foundation
-import os
 
 /// One `/v10/projects` call per team returns every project with its latest deploys,
 /// so a refresh costs 1 + teams requests no matter how many projects are picked.
 /// A recent failed deploy costs one or two more (`failureDetails`), once per session.
 struct VercelClient: ProviderClient {
     let token: String
-
-    /// Why each failed deploy failed, by deployment id. A finished deploy never changes, so a good read is kept for
-    /// the session; a failed one (403, 404, network, rate limit) is retried no sooner than 10 minutes later.
-    // ponytail: never pruned; one entry per failed deploy, gone on relaunch.
-    fileprivate static let failureReads = OSAllocatedUnfairLock<[String: FailureRead]>(initialState: [:])
-    fileprivate enum FailureRead { case read(String?), failed(Date) }
 
     /// Projects from every team the token can see. A team that refuses (SSO-enforced, removed)
     /// is reported in `unreachable` instead of failing the whole account.
@@ -72,38 +65,17 @@ struct VercelClient: ProviderClient {
     }
 
     /// Why each recent failed deploy failed, by deployment id: the build log's first error line, else the
-    /// deployment's error message. Newest 3 failed deploys per team from the last 7 days; one with an alias error
-    /// (the build worked, the domain didn't) keeps that text and isn't read. A failed read only costs the detail:
-    /// the deploy still shows as failed, and the team isn't marked unreachable or rate limited for it.
+    /// deployment's error message. One with an alias error (the build worked, the domain didn't) keeps that text and
+    /// isn't read. `FailureReads` picks the newest 3 per team and keeps the answers.
     fileprivate static func failureDetails(_ deploys: [VDeployment], now: Date = .now,
                                            log: (String) async throws -> [String],
                                            error: (String) async throws -> String?) async -> [String: String] {
-        var details: [String: String] = [:]
-        let candidates = deploys.filter {
-            $0.readyState == "ERROR" && $0.aliasDetail == nil
-                && now.timeIntervalSince1970 - $0.createdAt / 1000 < 7 * 86_400
+        let failed = deploys.filter { $0.readyState == "ERROR" && $0.aliasDetail == nil }
+            .map { (id: $0.id, createdAt: Date(timeIntervalSince1970: $0.createdAt / 1000)) }
+        return await FailureReads.details(failed, now: now) { id in
+            if let line = firstErrorLine(try await log(id)) { return line }
+            return try await error(id).map { tidy($0) }
         }
-        for deploy in candidates.sorted(by: { $0.createdAt > $1.createdAt }).prefix(3) {
-            switch failureReads.withLock({ $0[deploy.id] }) {
-            case .read(let detail):
-                details[deploy.id] = detail
-                continue
-            case .failed(let at) where now.timeIntervalSince(at) < 600:
-                continue
-            default: break
-            }
-            do {
-                var found = firstErrorLine(try await log(deploy.id))
-                if found == nil { found = try await error(deploy.id).map { tidy($0) } }
-                let detail = found
-                details[deploy.id] = detail
-                failureReads.withLock { $0[deploy.id] = .read(detail) }
-            } catch {
-                // Another account may have read it already; don't trade a good read for a failure.
-                failureReads.withLock { if case .read = $0[deploy.id] {} else { $0[deploy.id] = .failed(now) } }
-            }
-        }
-        return details
     }
 
     /// Log lines oldest first. `direction=backward` sends the newest first (checked on a real failed deploy: the
@@ -114,7 +86,8 @@ struct VercelClient: ProviderClient {
 
     /// The first line in a build log (oldest first) that names an error, tidied, or nil. Skips the lines that only
     /// say a build failed (`- 25 errors`, `Error: Command "npm run build" exited with 1`, `Failed to compile.`) and
-    /// npm's lifecycle noise. `error during build:` (Vite) puts the error on the next line, so that line counts.
+    /// npm's lifecycle noise. `error during build:` (Vite) and a bare `Error:` (Next.js syntax errors, where the next line is
+    /// `x Unexpected token`) put the error on the next line, so that line counts.
     // ponytail: a keyword heuristic, not a parser per framework. Add a pattern when a common tool's line is missed.
     static func firstErrorLine(_ lines: [String]) -> String? {
         let clean = lines.map { tidy($0, limit: .max) } // match on the whole line, cap what is shown
@@ -124,8 +97,10 @@ struct VercelClient: ProviderClient {
         let warning = #/(?i)(^|[^\/@.\w-])warn(ing)?s?(?![\w\/.-])/#
         let compilerError = #/(?i)(^|: )type error:|\berror ts\(?\d+|\berror\[e\d+\]/#
         for (i, line) in clean.enumerated() {
-            if line.contains(#/(?i)^error during build:?$/#) {
-                if let next = clean[(i + 1)...].first(where: { !$0.isEmpty }), !next.contains(noise) { return tidy(next) }
+            if line.contains(#/(?i)^error( during build:?|:)$/#) {
+                if let next = clean[(i + 1)...].first(where: { !$0.isEmpty }), !next.contains(noise) {
+                    return tidy(String(next.trimmingPrefix(#/[x×⨯] /#)))
+                }
                 continue
             }
             // "error" as a word of its own: not /error (a route), error.astro, @acme/error-tracking or "errors".
@@ -135,9 +110,10 @@ struct VercelClient: ProviderClient {
         return nil
     }
 
-    /// ANSI colors out, whitespace collapsed, Vercel's checkout path dropped, at most `limit` characters.
+    /// ANSI colors out, whitespace collapsed, Vercel's or Cloudflare's checkout path dropped, at most `limit` characters.
     static func tidy(_ line: String, limit: Int = 160) -> String {
-        let plain = line.replacing(#/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/#, with: "").replacing("/vercel/path0/", with: "")
+        let plain = line.replacing(#/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/#, with: "")
+            .replacing("/vercel/path0/", with: "").replacing("/opt/buildhome/repo/", with: "")
         let text = plain.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
     }

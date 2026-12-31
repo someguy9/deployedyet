@@ -4,6 +4,7 @@ import Foundation
 /// Per account: one `/workers/scripts` call (all Workers, last deploy time), each Worker's latest
 /// Workers Build (git CI, 20 Workers per call), plus paged `/pages/projects` (each project's latest and
 /// production deploy with build stage).
+/// A recent failed build costs its log once per session (`explained`): one call for Pages, one per ~500 lines for Workers.
 struct CloudflareClient: ProviderClient {
     let token: String
 
@@ -55,6 +56,8 @@ struct CloudflareClient: ProviderClient {
         let transient = errors.first { ($0 as? AppError)?.isRateLimit == true }
             ?? errors.first { !(($0 as? AppError)?.isAuth ?? false) }
         let error = transient ?? (errors.count == 2 ? errors[0] : nil)
+        // Not during a blip: the Store keeps its last-known rows then, and a rate limit needs fewer calls.
+        if error == nil { out = await Self.explained(out) { try await log($0, cf: cf) } }
         return (TeamRef(id: cf.id, name: cf.name), out, error)
     }
 
@@ -72,6 +75,74 @@ struct CloudflareClient: ProviderClient {
         guard let account = teams.first,
               let verify: TokenExpiry.CloudflareVerify = try? await get("/accounts/\(account)/tokens/verify", [:]) else { return nil }
         return verify.expiry
+    }
+
+    /// The projects with each recent failed deploy saying what broke, when its build log does. Otherwise it keeps the
+    /// text it had ("Build terminated", the failed Pages stage).
+    static func explained(_ projects: [Project], now: Date = .now, log: (Deploy) async throws -> [String]) async -> [Project] {
+        let failed = projects.flatMap(\.latest).filter { $0.state == .failed }
+        let details = await FailureReads.details(failed.map { ($0.id, $0.createdAt) }, now: now) { id in
+            guard let deploy = failed.first(where: { $0.id == id }) else { return nil }
+            return failureLine(try await log(deploy))
+        }
+        var out = projects
+        for p in out.indices {
+            for d in out[p].latest.indices {
+                if let detail = details[out[p].latest[d].id] { out[p].latest[d].failureDetail = detail }
+            }
+        }
+        return out
+    }
+
+    /// A failed deploy's build log, oldest line first.
+    private func log(_ deploy: Deploy, cf: CFAccount) async throws -> [String] {
+        if deploy.projectID.hasPrefix("cf-pages:") {
+            let log: Envelope<PagesLog> = try await get("/accounts/\(cf.id)/pages/projects/\(deploy.projectName)/deployments/\(deploy.id)/history/logs", [:])
+            return log.result.data.compactMap { $0.value?.line }
+        }
+        // Pages only go forward and the error is at the end. ponytail: 10 pages is ~5,000 lines; a longer log is read
+        // in part and explains less.
+        var lines: [String] = []
+        var cursor: String?
+        for _ in 0..<10 {
+            let page: Envelope<BuildLog> = try await get("/accounts/\(cf.id)/builds/builds/\(deploy.id)/logs", cursor.map { ["cursor": $0] } ?? [:])
+            lines += page.result.lines.compactMap { $0.value?.text }
+            guard page.result.truncated == true, let next = page.result.cursor, next != cursor else { break }
+            cursor = next
+        }
+        return lines
+    }
+
+    /// The most useful line in a failed build's log (oldest first), tidied, or nil. Only the step that failed is
+    /// searched: what the install or build printed before a failed deploy isn't why it failed. In order: an error
+    /// line, a command the shell couldn't find or a build Cloudflare refused, npm's own error, Cloudflare's summary.
+    // ponytail: a keyword heuristic like Vercel's. Add a pattern when a common tool's line is missed.
+    static func failureLine(_ log: [String]) -> String? {
+        let lines = log.flatMap { $0.split(whereSeparator: \.isNewline) }
+            .map { String(VercelClient.tidy(String($0), limit: .max).trimmingPrefix(#/▲ /#)) } // Pages runs `vercel build`
+        let stepStart = #/^(Executing user .*command: |Installing project dependencies: |Success: (Build|Deploy) command completed)/#
+        // Passing tests named after errors, wrangler's empty `✘ [ERROR]` and closing notes, Cloudflare's summaries, and
+        // wrangler's table of bindings, which prints variable values: never show those.
+        let noise = #/^([✔✓√] |env\.|✘ \[ERROR\]$|Failed: |Wrangler \w+ failed with|If you think this is a bug|🪵|$)/#
+        let step = lines[(lines.lastIndex { $0.contains(stepStart) }.map { $0 + 1 } ?? 0)...].filter { !$0.contains(noise) }
+
+        if let line = VercelClient.firstErrorLine(step) {
+            // Wrangler names the endpoint first and says why on the next line.
+            if line.hasPrefix("✘ [ERROR] A request to the Cloudflare API"),
+               let i = step.firstIndex(where: { $0.hasPrefix("✘ [ERROR] A request to the Cloudflare API") }), i + 1 < step.count {
+                return VercelClient.tidy(step[i + 1])
+            }
+            return String(line.trimmingPrefix(#/(✘ \[ERROR\]|ERROR) /#))
+        }
+        if let line = step.first(where: { $0.contains(#/^Build failed: |^(/bin/)?(ba)?sh: .*not found$/#) }) { return VercelClient.tidy(line) }
+        // npm says why in its first line of prose, among error codes, paths and usage.
+        let npmNoise = #/^npm (error|ERR!)( (code|errno|syscall|path|workspace|location|command|signal|Lifecycle script|A complete log)\b.*)?$/#
+        if let line = step.first(where: { $0.contains(#/^npm (error|ERR!)/#) && !$0.contains(npmNoise) }) { return VercelClient.tidy(line) }
+        // "Failed: error occurred while running deploy command" reads "Deploy command failed".
+        guard let summary = lines.last(where: { $0.hasPrefix("Failed: ") }) else { return nil }
+        let what = summary.trimmingPrefix(#/Failed: (error occurred while (running )?)?/#)
+        let text = what.prefix(1).uppercased() + what.dropFirst()
+        return VercelClient.tidy(summary.contains("error occurred while") ? "\(text) failed" : text)
     }
 
     private func allAccounts() async throws -> [CFAccount] {
@@ -217,6 +288,28 @@ private struct Build: Decodable {
         let commit_message: String?
         let deploy_command: String?
     }
+}
+
+/// GET /builds/builds/{uuid}/logs: one page, oldest line first. `cursor` reads on while `truncated`.
+private struct BuildLog: Decodable {
+    let cursor: String?
+    let truncated: Bool?
+    let lines: [Lossy<Line>]
+    /// `[1797359195690, "Initializing build environment..."]`
+    struct Line: Decodable {
+        let text: String
+        init(from decoder: Decoder) throws {
+            var row = try decoder.unkeyedContainer()
+            _ = try row.decode(Double.self)
+            text = try row.decode(String.self)
+        }
+    }
+}
+
+/// GET /pages/projects/{name}/deployments/{id}/history/logs: the whole log.
+private struct PagesLog: Decodable {
+    let data: [Lossy<Line>]
+    struct Line: Decodable { let line: String }
 }
 
 private struct PagesProject: Decodable {

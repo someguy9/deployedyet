@@ -132,6 +132,10 @@ struct ReadError: Error {}
         let turbopack = ["Error: Turbopack build failed with 1 errors:", "./app/page.tsx:1:1", "Module not found: Can't resolve 'chart.js'"]
         check(pick(turbopack) == "Module not found: Can't resolve 'chart.js'", "Turbopack's summary skipped: \(pick(turbopack) ?? "nil")")
 
+        let swc = ["Failed to compile.", "", "./app/docs/page.tsx", "Error: ", "  \(esc)[31mx\(esc)[0m Unexpected token `main`. Expected jsx identifier", "Caused by:", "    Syntax Error",
+                   "Error: Command \"npm run build\" exited with 1"]
+        check(pick(swc) == "Unexpected token `main`. Expected jsx identifier", "Next.js syntax error: the line after a bare `Error:`: \(pick(swc) ?? "nil")")
+
         // MARK: the events response as Vercel sends it with direction=backward: newest first, ANSI in text, an odd event
         let wire = Data("""
         [{"created":3,"type":"stderr","serial":"3","text":"Error: [BUILD_UTILS_SPAWN_1] Command \\"npm run build\\" exited with 1"},

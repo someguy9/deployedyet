@@ -30,6 +30,8 @@ Fly.io (`FlyClient`, one GraphQL read of every org, app and newest 5 releases; r
 
 A failed Vercel deploy shows the first error line of its build log, else Vercel's error message (newest 3 per team, last 7 days, cached per deploy for the session, failed reads retried after 10 minutes): [docs/failure-details.md](docs/failure-details.md).
 
+A failed Cloudflare Workers Build or Pages deploy shows the error line from its build log, else Cloudflare's summary (same limits and cache, `FailureReads`; never a line from wrangler's `env.` table, which prints variable values): [docs/failure-details.md](docs/failure-details.md#cloudflare). Checked by `app/Tests/cloudflare-failure-proof.py`; `app/Tests/cloudflare-failure-capture.py` renders it.
+
 `DeployState` is cached on disk by raw value: never renumber it. `.waiting` (4, a GitHub run held for approval) sorts between ready and building by severity, never polls at 5s and never wobbles the icon; its rules are checked by `app/Tests/waiting-proof.py`.
 
 ## Releasing

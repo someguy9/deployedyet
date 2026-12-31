@@ -135,6 +135,42 @@ struct Lossy<T: Decodable>: Decodable {
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
+/// Why recent failed deploys failed, read from the provider's build log (Vercel and Cloudflare), by deployment id.
+/// A finished deploy never changes, so a good read (an empty one too) is kept for the session; a failed one (403, 404,
+/// network, rate limit) is retried no sooner than 10 minutes later.
+enum FailureReads {
+    private enum Read { case read(String?), failed(Date) }
+    // ponytail: never pruned; one entry per failed deploy, gone on relaunch.
+    private static let cache = OSAllocatedUnfairLock<[String: Read]>(initialState: [:])
+
+    /// Reads the newest 3 of `failed` from the last 7 days. Can't throw: a failed read only costs the detail, the
+    /// deploy still shows as failed and its team isn't marked unreachable or rate limited for it.
+    static func details(_ failed: [(id: String, createdAt: Date)], now: Date,
+                        read: (String) async throws -> String?) async -> [String: String] {
+        var details: [String: String] = [:]
+        let recent = failed.filter { now.timeIntervalSince($0.createdAt) < 7 * 86_400 }
+        for (id, _) in recent.sorted(by: { $0.createdAt > $1.createdAt }).prefix(3) {
+            switch cache.withLock({ $0[id] }) {
+            case .read(let detail):
+                details[id] = detail
+                continue
+            case .failed(let at) where now.timeIntervalSince(at) < 600:
+                continue
+            default: break
+            }
+            do {
+                let detail = try await read(id)
+                details[id] = detail
+                cache.withLock { $0[id] = .read(detail) }
+            } catch {
+                // Another account may have read it already; don't trade a good read for a failure.
+                cache.withLock { if case .read = $0[id] {} else { $0[id] = .failed(now) } }
+            }
+        }
+        return details
+    }
+}
+
 /// How the menu bar glyph is colored, in the menu's colors. Automatic only colors what's worth a look:
 /// amber while building, green for a few minutes after a deploy lands, red while something's failed.
 enum IconColor: String, CaseIterable, Identifiable {
@@ -556,7 +592,7 @@ struct Project: Identifiable, Hashable, Codable {
     /// Last push or similar, for "recently active" when there are no deploys yet.
     var activity: Date?
     /// Newest first. Always includes the current production deploy when there is one.
-    let latest: [Deploy]
+    var latest: [Deploy]
 
     var group: String { groupID.isEmpty ? teamID : groupID }
     var lastActive: Date? { latest.first?.createdAt ?? activity }
