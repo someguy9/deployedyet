@@ -28,7 +28,7 @@ export const providers: Provider[] = [
     id: "cloudflare",
     name: "Cloudflare",
     tint: "#F38020",
-    tracks: "Workers, Workers Builds and Pages on every account the token can see. A git build shows while it runs; a plain wrangler deploy shows up as “just shipped”, since there’s no build to watch. Failed Pages stages and terminated Workers builds show in the row when reported.",
+    tracks: "Workers, Workers Builds and Pages on every account the token can see. A git build shows while it runs; a plain wrangler deploy shows up as “just shipped”, since there’s no build to watch. A failed Workers Build or Pages deploy shows the error line from its build log, or which step failed when the log has no clear one.",
     token: "A custom token with Read access to Account Settings, Workers Scripts, Workers Builds Configuration and Cloudflare Pages.",
     tokenUrl: "https://dash.cloudflare.com/profile/api-tokens",
   },
@@ -190,7 +190,7 @@ export const providerPages: ProviderPage[] = [
     points: [
       { head: "Workers, Workers Builds and Pages", body: "Git builds show while they run, with the branch and commit. Pages deploys and Workers Builds both land in the same list." },
       { head: "wrangler deploy counts too", body: "A plain wrangler deploy has no build for Cloudflare to report, so it shows up as “just shipped” for two minutes when it goes live." },
-      { head: "Failure details in the row", body: "Failed Pages stages and terminated Workers builds show in the row when Cloudflare reports them. Acknowledge one to keep it visible without the noise." },
+      { head: "See what broke", body: "A failed Workers Build or Pages deploy shows the error line from its build log, like “Could not find compiled Open Next config, did you run the build command?”, in the row and in the notification. No clear error in the log? It says which step failed, like “Deploy command failed”." },
       { head: "Every account the token can see", body: "Multiple Cloudflare accounts on one token all show up. Add more tokens if your accounts are split up." },
       { head: "Mixed with your other deploys", body: "Track Vercel and GitHub Actions too and every row leads with its provider’s logo, so you can tell them apart at a glance." },
       { head: "Easy on your API limits", body: "It checks every 5 seconds while something is building and once a minute otherwise, and backs off if Cloudflare rate limits it." },
@@ -203,7 +203,8 @@ export const providerPages: ProviderPage[] = [
     faqs: [
       { q: "Why does a Worker say “deployed” but never “building”?", a: "When you run wrangler deploy yourself, there’s no build for Cloudflare to report, so the app only sees when it went live. Workers that build from git (Workers Builds) do show “building”, as long as your token has Read access to Workers Builds Configuration." },
       { q: "Which permissions does the Cloudflare token need?", a: "Read access to Account Settings, Workers Scripts, Workers Builds Configuration and Cloudflare Pages. Nothing with write access." },
-      { q: "Does it work with Cloudflare Pages?", a: "Yes. Pages deploys show their branch, commit and status, and a failed stage shows in the row when Cloudflare reports it." },
+      { q: "Does it work with Cloudflare Pages?", a: "Yes. Pages deploys show their branch, commit and status, and a failed one shows the error line from its build log." },
+      { q: "Can I see why a Cloudflare build failed?", a: "Yes, for Workers Builds and Pages. For the newest three failed deploys per account from the last week, the app reads the build log once and shows the line that says what broke, in the row and in the failure notification. When no line stands out, it says which step failed. It needs no extra permission. Only that line is kept, on your Mac; the log is read from api.cloudflare.com and goes nowhere else." },
       { q: "Can I watch more than one Cloudflare account?", a: "Yes. A token that can see several accounts covers all of them, and you can add more tokens." },
     ],
   },
